@@ -1,6 +1,5 @@
 """Lecture des sources et copie vers la zone brute de l'entrepôt (tables raw_<source>_<table>)."""
 
-import csv
 import hashlib
 import hmac
 import json
@@ -10,12 +9,13 @@ from datetime import datetime, timedelta
 from itertools import batched
 
 from sqlalchemy import (
-    BigInteger, Boolean, Column, Connection, Date, DateTime, Float, Integer, LargeBinary, MetaData, Numeric, Table, Text,
+    BigInteger, Boolean, Column, Connection, Date, DateTime, Engine, Float, Integer, LargeBinary, MetaData, Numeric, Table, Text,
     delete, func, insert, inspect, or_, select,
 )
 from sqlalchemy.dialects import postgresql, sqlite
 
-from .config import RACINE, ConfigError, creer_moteur, variable
+from . import fichiers
+from .config import ConfigError, creer_moteur, variable
 from .modele import copie
 from .selections import TableChoisie
 
@@ -52,8 +52,10 @@ def type_entrepot(type_source):
 
 def nom_brut(source: str, table: str) -> str:
     nom = f"raw_{source}_{table}"
-    # PostgreSQL limite les noms à 63 caractères.
-    return nom if len(nom) <= 60 else f"{nom[:50]}_{hashlib.sha256(nom.encode()).hexdigest()[:8]}"
+    # PostgreSQL limite les noms à 63 caractères, et un nom de fichier peut contenir n'importe quoi.
+    if len(nom) <= 60 and re.fullmatch(r"\w+", nom, flags=re.ASCII):
+        return nom
+    return f"{re.sub(r'[^A-Za-z0-9]+', '_', nom)[:50]}_{hashlib.sha256(nom.encode()).hexdigest()[:8]}"
 
 
 def protection_conseillee(table: str, colonne: str) -> str:
@@ -74,54 +76,70 @@ def _libelle_type(type_source) -> str:
     return "texte"
 
 
-def lister_tables(source: dict) -> list[dict]:
-    """Tables et colonnes disponibles dans une source, sans lire les données."""
+def ouvrir_base(source: dict) -> Engine:
+    adresse = source.get("url") or variable(source["url_env"])
+    return creer_moteur(adresse, lecture_seule=True, options=source.get("options"))
+
+
+def lister_tables(source: dict) -> tuple[list[dict], list[str]]:
+    """Tables et colonnes disponibles dans une source, sans copier les données, et remarques éventuelles."""
     interdites = set(source.get("interdire", []))
+    if source["type"] != "base":
+        structure, remarques = fichiers.lister(source)
+        tables = [
+            {
+                "nom": nom,
+                "colonnes": [
+                    {"nom": c, "type": t, "cle": False, "conseil": protection_conseillee(nom, c), "curseur": False}
+                    for c, t in colonnes if f"{nom}.{c}" not in interdites
+                ],
+            }
+            for nom, colonnes in structure if nom not in interdites
+        ]
+        return tables, remarques
 
-    def colonne(table: str, nom: str, type_source, cle: bool) -> dict:
-        return {
-            "nom": nom, "type": _libelle_type(type_source), "cle": cle, "conseil": protection_conseillee(table, nom),
-            "curseur": isinstance(type_source, (Integer, DateTime)) and not isinstance(type_source, Boolean),
-        }
-
-    if source["type"] == "csv":
-        entetes, _ = _ouvrir_csv(source)
-        nom = source["nom"]
-        return [{"nom": nom, "colonnes": [{**colonne(nom, e, Text(), False), "curseur": False} for e in entetes if f"{nom}.{e}" not in interdites]}]
-
-    moteur = creer_moteur(variable(source["url_env"]), lecture_seule=True)
+    moteur, schema = ouvrir_base(source), source.get("schema")
     try:
         inspecteur = inspect(moteur)
-        cles = inspecteur.get_multi_pk_constraint()
+        cles = inspecteur.get_multi_pk_constraint(schema=schema)
         tables = []
-        for (schema, nom), colonnes in sorted(inspecteur.get_multi_columns().items(), key=lambda t: t[0][1]):
+        for (s, nom), colonnes in sorted(inspecteur.get_multi_columns(schema=schema).items(), key=lambda t: t[0][1]):
             if nom in interdites:
                 continue
-            cle = (cles.get((schema, nom)) or {}).get("constrained_columns") or []
-            # Les fichiers et images stockés en base n'ont pas leur place dans l'entrepôt.
-            gardees = [c for c in colonnes if f"{nom}.{c['name']}" not in interdites and not isinstance(c["type"], LargeBinary)]
-            tables.append({"nom": nom, "colonnes": [colonne(nom, c["name"], c["type"], c["name"] in cle) for c in gardees]})
-        return tables
+            cle = (cles.get((s, nom)) or {}).get("constrained_columns") or []
+            tables.append({
+                "nom": nom,
+                "colonnes": [
+                    {
+                        "nom": c["name"], "type": _libelle_type(c["type"]), "cle": c["name"] in cle, "conseil": protection_conseillee(nom, c["name"]),
+                        "curseur": isinstance(c["type"], (Integer, DateTime)) and not isinstance(c["type"], Boolean),
+                    }
+                    # Les fichiers et images stockés en base n'ont pas leur place dans l'entrepôt.
+                    for c in colonnes if f"{nom}.{c['name']}" not in interdites and not isinstance(c["type"], LargeBinary)
+                ],
+            })
+        return tables, []
     finally:
         moteur.dispose()
 
 
 def copier_source(source: dict, choix: dict[str, TableChoisie], dwh: Connection, complet: bool) -> dict[str, int]:
     """Copie les tables choisies et renvoie le nombre de lignes lues par table."""
-    if source["type"] == "csv":
-        return {nom: _copier_csv(source, table, dwh) for nom, table in choix.items()}
-    moteur = creer_moteur(variable(source["url_env"]), lecture_seule=True)
+    if source["type"] != "base":
+        return {nom: _copier_fichier(source, table, dwh) for nom, table in choix.items()}
+    moteur = ouvrir_base(source)
     try:
         with moteur.connect() as connexion:
-            return {nom: _copier_table(source["nom"], table, connexion, dwh, complet) for nom, table in choix.items()}
+            return {nom: _copier_table(source, table, connexion, dwh, complet) for nom, table in choix.items()}
     finally:
         moteur.dispose()
 
 
-def _copier_table(nom_source: str, choix: TableChoisie, connexion: Connection, dwh: Connection, complet: bool) -> int:
-    if not inspect(connexion).has_table(choix.nom):
+def _copier_table(source: dict, choix: TableChoisie, connexion: Connection, dwh: Connection, complet: bool) -> int:
+    schema = source.get("schema")
+    if not inspect(connexion).has_table(choix.nom, schema=schema):
         raise ConfigError(f"La table {choix.nom} n'existe plus dans la source.")
-    origine = Table(choix.nom, MetaData(), autoload_with=connexion, resolve_fks=False)
+    origine = Table(choix.nom, MetaData(), schema=schema, autoload_with=connexion, resolve_fks=False)
     if absentes := set(choix.colonnes) - set(origine.c.keys()):
         raise ConfigError(f"Colonnes disparues de la table {choix.nom} : {', '.join(sorted(absentes))}.")
 
@@ -131,7 +149,7 @@ def _copier_table(nom_source: str, choix: TableChoisie, connexion: Connection, d
         raise ConfigError(f"La table {choix.nom} n'a plus de clé primaire.")
     colonnes = [c for c in origine.c if c.name in choix.colonnes]
     cible = Table(
-        nom_brut(nom_source, choix.nom),
+        nom_brut(source["nom"], choix.nom),
         MetaData(),
         *(Column(c.name, Text() if c.name in masquer else type_entrepot(c.type), primary_key=c.name in cle, autoincrement=False) for c in colonnes),
     )
@@ -199,33 +217,22 @@ def _ecrire(cible: Table, lignes: Iterable[dict], dwh: Connection, cle: list[str
     return total
 
 
-def _ouvrir_csv(source: dict) -> tuple[list[str], Iterable[dict]]:
-    chemin = RACINE / source["chemin"]
-    if not chemin.exists():
-        raise ConfigError(f"Le fichier {source['chemin']} est introuvable.")
-    contenu = chemin.read_bytes()
-    try:
-        texte = contenu.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        texte = contenu.decode("cp1252")
-    lignes = texte.splitlines(keepends=True)
-    if not lignes:
-        raise ConfigError(f"Le fichier {source['chemin']} est vide.")
-    lecteur = csv.DictReader(lignes, delimiter=max(";,\t|", key=lignes[0].count))
-    entetes = [e.strip() for e in lecteur.fieldnames or []]
-    if not all(entetes) or len(set(entetes)) != len(entetes):
-        raise ConfigError(f"Les en-têtes de {source['chemin']} doivent être remplis et tous différents.")
-    lecteur.fieldnames = entetes
-    return entetes, lecteur
-
-
-def _copier_csv(source: dict, choix: TableChoisie, dwh: Connection) -> int:
-    entetes, lignes = _ouvrir_csv(source)
+def _copier_fichier(source: dict, choix: TableChoisie, dwh: Connection) -> int:
+    entetes, lignes = fichiers.ouvrir(source, choix.nom)
     if absentes := set(choix.colonnes) - set(entetes):
-        raise ConfigError(f"Colonnes disparues de {source['chemin']} : {', '.join(sorted(absentes))}.")
+        raise ConfigError(f"Colonnes disparues de {choix.nom} : {', '.join(sorted(absentes))}.")
     masquer = set(choix.masquer)
     secret = variable("CLE_PSEUDO") if masquer else ""
+    # Tout est gardé en texte : le type est choisi à l'étape de traitement.
     cible = Table(nom_brut(source["nom"], choix.nom), MetaData(), *(Column(e, Text()) for e in entetes if e in choix.colonnes))
     _preparer(cible, masquer, dwh)
     dwh.execute(delete(cible))
-    return _ecrire(cible, ({c.name: pseudonymiser(l[c.name], secret) if c.name in masquer else l[c.name] for c in cible.c} for l in lignes), dwh, [])
+    places = [(e, i) for i, e in enumerate(entetes) if e in cible.c]
+
+    def valeurs() -> Iterator[dict]:
+        for ligne in lignes:
+            textes = {e: fichiers.en_texte(ligne[i]) if i < len(ligne) else None for e, i in places}
+            if any(v is not None for v in textes.values()):
+                yield {e: pseudonymiser(v, secret) if e in masquer else v for e, v in textes.items()}
+
+    return _ecrire(cible, valeurs(), dwh, [])

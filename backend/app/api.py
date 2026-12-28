@@ -2,6 +2,7 @@
 
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC
 from typing import Literal
@@ -14,9 +15,12 @@ from sqlalchemy.exc import DBAPIError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import exploration
-from .config import ConfigError, entrepot, lire_sources, message_sur
+from .config import ConfigError, entrepot, message_sur
+from .connexions import (
+    CONNECTEURS, Saisie, en_source, enregistrer_connexion, essayer, lire_connexions, preparer, secrets_de, structure, supprimer_connexion, toutes_sources,
+)
 from .exemple import RECETTES, SELECTION
-from .extraction import lister_tables
+from .extraction import nom_brut, supprimer_copies_inutiles
 from .modele import journal
 from .EDA import Recette, apercu, enregistrer_recette, lire_recettes, supprimer_recette, verifier_recette
 from .selections import TableChoisie, enregistrer_selection, lire_selection, verifier_selection
@@ -80,38 +84,106 @@ def ecriture():
 
 
 def _source(nom: str) -> dict:
-    source = next((s for s in lire_sources() if s["nom"] == nom), None)
+    with lecture() as dwh:
+        source = next((s for s in toutes_sources(dwh) if s["nom"] == nom), None)
     if source is None:
         raise HTTPException(404, "Cette source n'existe pas.")
     return source
 
 
+def _tables(source: dict) -> list[dict]:
+    tables, _, erreur = structure(source)
+    if erreur:
+        raise ConfigError(f"{source['libelle']} : {erreur}")
+    return tables
+
+
 @app.get("/api/sources")
-def sources():
+def sources(actualiser: bool = False):
     with lecture() as dwh:
         choix = lire_selection(dwh)
-    resultat = []
-    for source in lire_sources():
-        try:
-            tables, erreur = lister_tables(source), None
-        except Exception as e:  # une source injoignable ne doit pas cacher les autres
-            tables, erreur = [], message_sur(e)
-        resultat.append({
-            "nom": source["nom"], "libelle": source["libelle"], "type": source["type"], "tables": tables, "erreur": erreur,
-            "selection": list(choix.get(source["nom"], {}).values()),
-        })
-    return resultat
+        liste = toutes_sources(dwh)
+    with ThreadPoolExecutor(8) as taches:
+        structures = list(taches.map(lambda s: structure(s, actualiser), liste))
+    return [
+        {
+            "nom": s["nom"], "libelle": s["libelle"], "type": s["type"], "modifiable": s["modifiable"],
+            "tables": tables, "remarques": remarques, "erreur": erreur, "selection": list(choix.get(s["nom"], {}).values()),
+        }
+        for s, (tables, remarques, erreur) in zip(liste, structures)
+    ]
 
 
 @app.put("/api/sources/{nom}/selection", status_code=204)
 def choisir_tables(nom: str, tables: list[TableChoisie]):
     source = _source(nom)
-    verifier_selection(tables, lister_tables(source))
+    if tables:
+        verifier_selection(tables, _tables(source))
     with ecriture() as dwh:
         enregistrer_selection(nom, tables, dwh)
         choix = lire_selection(dwh)
         for recette in lire_recettes(dwh):
             verifier_recette(recette, choix)
+
+
+@app.get("/api/connecteurs")
+def connecteurs():
+    return CONNECTEURS
+
+
+@app.get("/api/connexions/{nom}")
+def voir_connexion(nom: str):
+    """Coordonnées d'une source, sans ses mots de passe."""
+    with lecture() as dwh:
+        c = next((c for c in lire_connexions(dwh) if c["nom"] == nom), None)
+    if c is None:
+        raise HTTPException(404, "Cette source n'existe pas ou se règle dans le fichier sources.yml.")
+    secrets = secrets_de(c["connecteur"], c["champs"])
+    return {
+        "nom": nom, "libelle": c["libelle"], "connecteur": c["connecteur"],
+        "champs": {k: v for k, v in c["champs"].items() if k not in secrets}, "secrets_enregistres": list(secrets),
+    }
+
+
+def _essai(saisie: Saisie, nom: str | None) -> tuple[str, dict, list[dict]]:
+    with lecture() as dwh:
+        interne, champs = preparer(saisie, nom, dwh)
+    tables = essayer(en_source(interne, saisie.libelle, saisie.connecteur, champs), list(secrets_de(saisie.connecteur, champs).values()))
+    return interne, champs, tables
+
+
+@app.post("/api/connexions/essai")
+def essayer_connexion(saisie: Saisie, nom: str | None = None):
+    return {"tables": [t["nom"] for t in _essai(saisie, nom)[2]]}
+
+
+@app.post("/api/connexions", status_code=201)
+def ajouter_connexion(saisie: Saisie):
+    _essai(saisie, None)
+    with ecriture() as dwh:
+        nom, champs = preparer(saisie, None, dwh)
+        enregistrer_connexion(nom, saisie, champs, dwh)
+    return {"nom": nom}
+
+
+@app.put("/api/connexions/{nom}")
+def modifier_connexion(nom: str, saisie: Saisie):
+    _essai(saisie, nom)
+    with ecriture() as dwh:
+        enregistrer_connexion(nom, saisie, preparer(saisie, nom, dwh)[1], dwh)
+    return {"nom": nom}
+
+
+@app.delete("/api/connexions/{nom}", status_code=204)
+def retirer_connexion(nom: str):
+    """Oublie une source, son mot de passe et les copies de ses tables. La source elle-même n'est pas touchée."""
+    with ecriture() as dwh:
+        supprimer_connexion(nom, dwh)
+        enregistrer_selection(nom, [], dwh)
+        choix = lire_selection(dwh)
+        for recette in lire_recettes(dwh):
+            verifier_recette(recette, choix)
+        supprimer_copies_inutiles({nom_brut(s, t) for s, tables in choix.items() for t in tables}, dwh)
 
 
 @app.get("/api/recettes")
@@ -147,11 +219,12 @@ def supprimer(nom: str):
 @app.post("/api/exemple", status_code=204)
 def charger_exemple():
     """Installe l'exemple Ventes, seulement si rien n'a encore été choisi ni construit."""
-    connues = {s["nom"]: s for s in lire_sources()}
+    with lecture() as dwh:
+        connues = {s["nom"]: s for s in toutes_sources(dwh)}
     if not set(SELECTION) <= set(connues):
         raise ConfigError("L'exemple a besoin des sources de démonstration.")
     for nom, tables in SELECTION.items():
-        verifier_selection(tables, lister_tables(connues[nom]))
+        verifier_selection(tables, _tables(connues[nom]))
     with ecriture() as dwh:
         if lire_selection(dwh) or lire_recettes(dwh):
             raise ConfigError("L'exemple ne peut être chargé que dans un entrepôt vide.")

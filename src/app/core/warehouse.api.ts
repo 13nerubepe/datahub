@@ -28,10 +28,32 @@ export interface TableChoice {
 export interface Source {
     nom: string;
     libelle: string;
-    type: 'base' | 'csv';
+    type: string;
+    modifiable: boolean;
+    remarques: string[];
     tables: SourceTable[];
     selection: TableChoice[];
     erreur: string | null;
+}
+
+export type FieldValue = string | number | boolean | null;
+
+export interface Connector {
+    type: string;
+    libelle: string;
+    aide: string;
+    champs: { nom: string; libelle: string; type: 'texte' | 'nombre' | 'secret' | 'booleen'; obligatoire: boolean; defaut: FieldValue; aide: string | null }[];
+}
+
+export interface ConnectionInput {
+    libelle: string;
+    connecteur: string;
+    champs: Record<string, FieldValue>;
+}
+
+export interface Connection extends ConnectionInput {
+    nom: string;
+    secrets_enregistres: string[];
 }
 
 export interface Join {
@@ -102,7 +124,14 @@ export class WarehouseApi {
     private http = inject(HttpClient);
     private options = { headers: { 'X-DataHub': '1' } };
 
-    sources = () => this.http.get<Source[]>('/api/sources');
+    sources = (actualiser = false) => this.http.get<Source[]>('/api/sources', { params: { actualiser } });
+
+    connectors = () => this.http.get<Connector[]>('/api/connecteurs');
+    connection = (nom: string) => this.http.get<Connection>(`/api/connexions/${nom}`);
+    testConnection = (input: ConnectionInput, nom?: string) => this.http.post<{ tables: string[] }>('/api/connexions/essai', input, { ...this.options, params: nom ? { nom } : {} });
+    saveConnection = (input: ConnectionInput, nom?: string) => (nom ? this.http.put<{ nom: string }>(`/api/connexions/${nom}`, input, this.options) : this.http.post<{ nom: string }>('/api/connexions', input, this.options));
+    deleteConnection = (nom: string) => this.http.delete(`/api/connexions/${nom}`, this.options);
+
     saveSelection = (source: string, tables: TableChoice[]) => this.http.put(`/api/sources/${source}/selection`, tables, this.options);
 
     recipes = () => this.http.get<Recipe[]>('/api/recettes');

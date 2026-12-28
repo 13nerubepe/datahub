@@ -33,3 +33,10 @@ recette = Table(
     Column("nom", String(50), primary_key=True),
     Column("definition", Text, nullable=False),  # JSON : voir EDA.Recette
 )
+# Sources ajoutées par l'utilisateur.
+connexion = Table(
+    "connexion", technique,
+    Column("nom", String(60), primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : libellé, connecteur et champs non secrets
+    Column("secrets", Text, nullable=False),  # JSON chiffré avec CLE_SECRETS
+)

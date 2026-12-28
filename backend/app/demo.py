@@ -10,6 +10,7 @@ import secrets
 import sys
 from datetime import datetime, timedelta
 
+from cryptography.fernet import Fernet
 from sqlalchemy import Column, DateTime, Engine, ForeignKey, Integer, MetaData, Numeric, String, Table, func, insert, select
 
 from .config import RACINE, creer_moteur, variable
@@ -55,7 +56,8 @@ def creer_env() -> None:
     if env.exists():
         return
     modele = (RACINE / ".env.example").read_text(encoding="utf-8")
-    env.write_text(modele.replace("CLE_PSEUDO=", f"CLE_PSEUDO={secrets.token_hex(32)}"), encoding="utf-8")
+    modele = modele.replace("CLE_PSEUDO=", f"CLE_PSEUDO={secrets.token_hex(32)}")
+    env.write_text(modele.replace("CLE_SECRETS=", f"CLE_SECRETS={Fernet.generate_key().decode()}"), encoding="utf-8")
     print("Fichier .env créé.")
 
 

@@ -1,7 +1,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -40,7 +40,10 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
     template: `
         <div class="flex flex-wrap items-center justify-between gap-4 mb-2">
             <h1 class="text-2xl font-semibold m-0">Sources</h1>
-            <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
+            <div class="flex flex-wrap gap-2">
+                <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter"><i class="pi pi-plus"></i> Ajouter une source</a>
+                <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
+            </div>
         </div>
         <p class="text-muted-color mb-6">Cochez les tables à copier, puis choisissez leurs colonnes. Les sources sont seulement lues, jamais modifiées.</p>
 
@@ -51,8 +54,16 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
         }
 
         @for (d of drafts(); track d.source.nom) {
-            <div class="card">
-                <h2 class="text-xl font-semibold mb-4">{{ d.source.libelle }}</h2>
+            <div class="card" [id]="d.source.nom">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h2 class="text-xl font-semibold m-0">{{ d.source.libelle }}</h2>
+                    @if (d.source.modifiable) {
+                        <a pButton severity="secondary" [text]="true" size="small" [routerLink]="['/sources/modifier', d.source.nom]">Modifier la connexion</a>
+                    }
+                </div>
+                @for (note of d.source.remarques; track note) {
+                    <p-message severity="warn" styleClass="mb-2">{{ note }}</p-message>
+                }
                 @if (d.source.erreur) {
                     <p-message severity="error">{{ d.source.erreur }}</p-message>
                 }
@@ -97,6 +108,10 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
         }
 
         @if (loaded()) {
+            <p class="text-muted-color mb-6">
+                La liste des tables est relue toutes les 5 minutes.
+                <button type="button" class="text-primary hover:underline cursor-pointer" (click)="load(true)">Actualiser maintenant</button>
+            </p>
             <div class="card">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
                     <h2 class="text-xl font-semibold m-0">Historique</h2>
@@ -143,6 +158,7 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
 export class Sources {
     private api = inject(WarehouseApi);
     private messages = inject(MessageService);
+    private route = inject(ActivatedRoute);
     sync = inject(SyncService);
 
     protections = [
@@ -160,9 +176,9 @@ export class Sources {
         this.load();
     }
 
-    private async load() {
+    async load(refresh = false) {
         try {
-            const sources = await firstValueFrom(this.api.sources());
+            const sources = await firstValueFrom(this.api.sources(refresh));
             this.drafts.set(
                 sources.map((source) => ({
                     source,
@@ -176,6 +192,9 @@ export class Sources {
             );
             await this.sync.refresh();
             this.loaded.set(true);
+            // Après l'ajout d'une source, on se place directement sur elle.
+            const target = this.route.snapshot.fragment;
+            if (target && !refresh) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: 'center' }));
         } catch (e) {
             this.error.set(apiError(e));
         }
@@ -188,7 +207,9 @@ export class Sources {
 
     summary(t: TableDraft): string {
         const kept = Object.values(t.modes).filter((m) => m !== 'ignorer').length;
-        return t.chosen ? `${kept} sur ${t.table.colonnes.length} colonnes` : `${t.table.colonnes.length} colonnes`;
+        const total = t.table.colonnes.length;
+        const label = `${total} ${total > 1 ? 'colonnes' : 'colonne'}`;
+        return t.chosen ? `${kept} sur ${label}` : label;
     }
 
     cursors(t: TableDraft) {

@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from filelock import FileLock, Timeout
 from sqlalchemy import insert, update
 
-from .config import RACINE, entrepot, lire_sources, message_sur
+from .config import RACINE, entrepot
+from .connexions import expliquer, toutes_sources
 from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
 from .modele import journal
 from .EDA import construire, lire_recettes, verifier_recette
@@ -49,7 +50,7 @@ def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> di
                 for recette in recettes:
                     verifier_recette(recette, choix)
                 if mode != "construction":
-                    sources = [s for s in lire_sources() if s["nom"] in choix]
+                    sources = [s for s in toutes_sources(connexion) if s["nom"] in choix]
                     for source in sources:
                         etape = source["libelle"]
                         detail["lignes"][source["nom"]] = copier_source(source, choix[source["nom"]], connexion, mode == "complet")
@@ -58,7 +59,7 @@ def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> di
                 detail["tables"] = construire(recettes, connexion)
             resultat = {"statut": "reussie", "message": None}
         except Exception as erreur:
-            resultat = {"statut": "echouee", "message": f"{etape} : {message_sur(erreur)}"}
+            resultat = {"statut": "echouee", "message": f"{etape} : {expliquer(erreur)}"}
 
         with dwh.begin() as connexion:
             connexion.execute(update(journal).where(journal.c.id == identifiant).values(fin=maintenant(), detail=json.dumps(detail), **resultat))
@@ -82,7 +83,7 @@ if __name__ == "__main__":
     try:
         bilan = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes")
     except Exception as erreur:
-        sys.exit(message_sur(erreur))
+        sys.exit(expliquer(erreur))
     if bilan["statut"] != "reussie":
         sys.exit(f"Échec. {bilan['message']}")
     if not bilan["detail"]["lignes"]:

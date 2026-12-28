@@ -6,9 +6,10 @@ import threading
 from pathlib import Path
 
 import yaml
+from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, event
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 
 from .modele import technique
 
@@ -29,33 +30,59 @@ def variable(nom: str) -> str:
     return valeur
 
 
-def creer_moteur(adresse: str, lecture_seule: bool = False) -> Engine:
+_creation_cle = threading.Lock()
+
+
+def coffre() -> Fernet:
+    """Chiffrement des mots de passe saisis dans l'interface. La clé est créée dans .env au premier usage."""
+    with _creation_cle:
+        if not os.environ.get("CLE_SECRETS", "").strip():
+            cle = Fernet.generate_key().decode()
+            env = RACINE / ".env"
+            contenu = env.read_text(encoding="utf-8") if env.exists() else ""
+            lignes = [ligne for ligne in contenu.splitlines() if not ligne.startswith("CLE_SECRETS=")]
+            env.write_text("\n".join([*lignes, f"CLE_SECRETS={cle}", ""]), encoding="utf-8")
+            os.environ["CLE_SECRETS"] = cle
+    return Fernet(os.environ["CLE_SECRETS"].strip())
+
+
+DELAI = 10  # secondes pour joindre un serveur
+OPTIONS = {
+    "sqlite": {},
+    "postgresql": {"connect_timeout": DELAI},
+    "mysql": {"connect_timeout": DELAI},
+    "mariadb": {"connect_timeout": DELAI},
+    "mssql": {"login_timeout": DELAI},
+}
+# Deuxième protection, en plus du compte en lecture seule : la session refuse toute écriture.
+# SQL Server n'a pas d'équivalent : DataHub n'y envoie que des lectures, le compte doit faire le reste.
+VERROUS = {
+    "sqlite": "PRAGMA query_only = ON",
+    "postgresql": "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY",
+    "mysql": "SET SESSION TRANSACTION READ ONLY",
+    "mariadb": "SET SESSION TRANSACTION READ ONLY",
+}
+
+
+def creer_moteur(adresse: str | URL, lecture_seule: bool = False, options: dict | None = None) -> Engine:
     url = make_url(adresse)
     dialecte = url.get_backend_name()
+    if dialecte not in OPTIONS:
+        raise ConfigError(f"Type de base non pris en charge : {dialecte}.")
     if dialecte == "sqlite" and url.database and url.database != ":memory:":
         chemin = (RACINE / url.database).resolve()
         if lecture_seule and not chemin.exists():
             raise ConfigError(f"Le fichier {chemin.name} est introuvable. Lancez : python -m app.demo")
         chemin.parent.mkdir(parents=True, exist_ok=True)
         url = url.set(database=str(chemin))
-    options = {} if dialecte == "sqlite" else {"connect_timeout": 10}
-    moteur = create_engine(url, pool_pre_ping=True, connect_args=options)
+    moteur = create_engine(url, pool_pre_ping=True, connect_args=OPTIONS[dialecte] | (options or {}))
 
-    if lecture_seule:
-        # Deuxième protection, en plus du compte en lecture seule : la session refuse toute écriture.
-        ordre = {
-            "sqlite": "PRAGMA query_only = ON",
-            "postgresql": "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY",
-            "mysql": "SET SESSION TRANSACTION READ ONLY",
-            "mariadb": "SET SESSION TRANSACTION READ ONLY",
-        }.get(dialecte)
-        if ordre is None:
-            raise ConfigError(f"Type de base non pris en charge : {dialecte}.")
+    if lecture_seule and dialecte in VERROUS:
 
         @event.listens_for(moteur, "connect")
         def verrouiller(connexion, _):
             curseur = connexion.cursor()
-            curseur.execute(ordre)
+            curseur.execute(VERROUS[dialecte])
             curseur.close()
             connexion.commit()
 
@@ -94,7 +121,8 @@ def entrepot() -> Engine:
         return _entrepot
 
 
-def lire_sources(chemin: Path = RACINE / "sources.yml") -> list[dict]:
+def sources_fixes(chemin: Path = RACINE / "sources.yml") -> list[dict]:
+    """Sources déclarées dans sources.yml. Celles que l'utilisateur ajoute sont dans connexions.py."""
     sources = yaml.safe_load(chemin.read_text(encoding="utf-8")) or []
     for source in sources:
         if not NOM_VALIDE.fullmatch(source["nom"]):

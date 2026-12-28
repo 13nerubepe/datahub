@@ -11,9 +11,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import MetaData, text
 
 os.environ.setdefault("CLE_PSEUDO", "cle-de-test")
+os.environ.setdefault("CLE_SECRETS", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 os.environ["DATAHUB_TEST"] = "1"
 
-from app import EDA, config, demo, extraction, sync  # noqa: E402
+from app import EDA, config, connexions, demo, extraction, fichiers, sync  # noqa: E402
 from app.api import app  # noqa: E402
 
 
@@ -22,9 +23,10 @@ def bases(tmp_path, monkeypatch):
     (tmp_path / "data").mkdir()
     for nom in ("DWH_URL", "SOURCE_BOUTIQUE_URL", "SOURCE_MAGASIN_URL"):
         monkeypatch.setenv(nom, os.environ.get(f"TEST_{nom}", f"sqlite:///{(tmp_path / nom).as_posix()}.db"))
-    for module in (demo, extraction, sync):
+    for module in (demo, fichiers, sync):
         monkeypatch.setattr(module, "RACINE", tmp_path)
     monkeypatch.setattr(config, "_entrepot", None)
+    connexions._memoire.clear()
     b, m, dwh = demo.moteur_demo("SOURCE_BOUTIQUE_URL"), demo.moteur_demo("SOURCE_MAGASIN_URL"), config.entrepot()
     anciennes = MetaData()
     anciennes.reflect(dwh)
@@ -193,7 +195,7 @@ def test_echec_sans_effet(bases, exemple):
     reussie()
     avant = valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes")
     demo.ajouter_ventes(b, bases[1], datetime.now(), 1, 8, 12, random.Random(1))
-    os.remove(extraction.RACINE / "data" / "objectifs.csv")
+    os.remove(fichiers.RACINE / "data" / "objectifs.csv")
     bilan = sync.synchroniser("complet")
     assert bilan["statut"] == "echouee" and "introuvable" in bilan["message"]
     assert avant == (valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes"))
