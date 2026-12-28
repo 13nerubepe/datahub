@@ -48,3 +48,10 @@ Thumbs.db
 
 # Angular
 /.angular
+
+# Python
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+/backend/data/
