@@ -1,6 +1,6 @@
 """Exemple « Ventes », fondé sur les sources de démonstration. Il montre ce que l'interface permet de faire."""
 
-from .recettes import Recette
+from .EDA import Recette
 from .selections import TableChoisie
 
 SELECTION = {

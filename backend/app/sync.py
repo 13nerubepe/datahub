@@ -13,7 +13,7 @@ from sqlalchemy import insert, update
 from .config import RACINE, entrepot, lire_sources, message_sur
 from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
 from .modele import journal
-from .recettes import construire, lire_recettes, verifier_recette
+from .EDA import construire, lire_recettes, verifier_recette
 from .selections import lire_selection
 
 

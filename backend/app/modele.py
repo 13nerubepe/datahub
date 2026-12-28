@@ -31,5 +31,5 @@ copie = Table(
 recette = Table(
     "recette", technique,
     Column("nom", String(50), primary_key=True),
-    Column("definition", Text, nullable=False),  # JSON : voir recettes.Recette
+    Column("definition", Text, nullable=False),  # JSON : voir EDA.Recette
 )

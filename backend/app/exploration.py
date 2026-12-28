@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import Connection, MetaData, Table, Text, cast, func, inspect, select
 
 from .config import ConfigError
-from .recettes import Recette, lire_recettes
+from .EDA import Recette, lire_recettes
 
 MAX_SERIES = 5
 MAX_BARRES = 12

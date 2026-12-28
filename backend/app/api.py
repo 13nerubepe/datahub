@@ -18,7 +18,7 @@ from .config import ConfigError, entrepot, lire_sources, message_sur
 from .exemple import RECETTES, SELECTION
 from .extraction import lister_tables
 from .modele import journal
-from .recettes import Recette, apercu, enregistrer_recette, lire_recettes, supprimer_recette, verifier_recette
+from .EDA import Recette, apercu, enregistrer_recette, lire_recettes, supprimer_recette, verifier_recette
 from .selections import TableChoisie, enregistrer_selection, lire_selection, verifier_selection
 from .sync import DejaEnCours, prendre_verrou, synchroniser
 

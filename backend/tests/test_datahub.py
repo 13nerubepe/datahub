@@ -13,7 +13,7 @@ from sqlalchemy import MetaData, text
 os.environ.setdefault("CLE_PSEUDO", "cle-de-test")
 os.environ["DATAHUB_TEST"] = "1"
 
-from app import config, demo, extraction, recettes, sync  # noqa: E402
+from app import EDA, config, demo, extraction, sync  # noqa: E402
 from app.api import app  # noqa: E402
 
 
@@ -238,19 +238,19 @@ def test_protections_api(bases, exemple):
 
 @pytest.mark.parametrize(("texte", "resultat"), [("1 234,50 €", Decimal("1234.50")), ("-3", Decimal(-3)), ("abc", None), ("", None), ("nan", None)])
 def test_nombres(texte, resultat):
-    assert recettes.en_nombre(texte) == resultat
+    assert EDA.en_nombre(texte) == resultat
 
 
 @pytest.mark.parametrize(("texte", "resultat"), [("31/12/2025", date(2025, 12, 31)), ("2025-01-02 10:00", date(2025, 1, 2)), ("31/02/2025", None), ("hier", None)])
 def test_dates(texte, resultat):
-    assert recettes.en_date(texte) == resultat
+    assert EDA.en_date(texte) == resultat
 
 
 def test_filtres():
-    assert recettes.garder(10, "superieur", "9") and not recettes.garder("10", "inferieur", "9")
-    assert recettes.garder(date(2025, 5, 1), "superieur", "30/04/2025")
-    assert recettes.garder(" Paris", "egal", "paris") and recettes.garder(None, "different", "x")
-    assert recettes.garder("  ", "vide", "") and not recettes.garder(None, "egal", "")
+    assert EDA.garder(10, "superieur", "9") and not EDA.garder("10", "inferieur", "9")
+    assert EDA.garder(date(2025, 5, 1), "superieur", "30/04/2025")
+    assert EDA.garder(" Paris", "egal", "paris") and EDA.garder(None, "different", "x")
+    assert EDA.garder("  ", "vide", "") and not EDA.garder(None, "egal", "")
 
 
 def test_message_sans_mot_de_passe():
