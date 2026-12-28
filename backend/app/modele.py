@@ -1,55 +1,6 @@
-"""Tables de l'entrepôt : dimensions, faits et journal des synchronisations."""
+"""Tables techniques de DataHub. Les données copiées sont dans raw_*, les tables construites dans dw_*."""
 
-from sqlalchemy import BigInteger, Column, Date, DateTime, Integer, MetaData, Numeric, String, Table, Text
-
-# Les tables de ce groupe sont reconstruites à chaque synchronisation.
-metier = MetaData()
-
-dim_date = Table(
-    "dim_date", metier,
-    Column("id_date", Integer, primary_key=True, autoincrement=False),  # 20250131
-    Column("jour", Date, nullable=False),
-    Column("annee", Integer, nullable=False),
-    Column("trimestre", Integer, nullable=False),
-    Column("mois", String(7), nullable=False),  # 2025-01
-    Column("jour_semaine", Integer, nullable=False),  # 1 = lundi
-)
-dim_client = Table(
-    "dim_client", metier,
-    Column("id_client", Integer, primary_key=True, autoincrement=False),  # 0 = client inconnu
-    Column("cle_client", Text, nullable=False, unique=True),
-    Column("ville", Text),
-    Column("canaux", Text, nullable=False),
-)
-dim_produit = Table(
-    "dim_produit", metier,
-    Column("id_produit", Integer, primary_key=True, autoincrement=False),
-    Column("reference", Text, nullable=False, unique=True),
-    Column("nom", Text, nullable=False),
-    Column("categorie", Text),
-)
-corr_client = Table(
-    "corr_client", metier,
-    Column("source", String(20), primary_key=True),
-    Column("id_source", BigInteger, primary_key=True, autoincrement=False),
-    Column("cle_client", Text, nullable=False),
-    Column("ville", Text),
-)
-fait_ventes = Table(
-    "fait_ventes", metier,
-    Column("id_vente", String(60), primary_key=True),
-    Column("id_date", Integer, nullable=False, index=True),
-    Column("id_client", Integer, nullable=False, index=True),
-    Column("id_produit", Integer, nullable=False, index=True),
-    Column("canal", String(20), nullable=False),
-    Column("quantite", Integer, nullable=False),
-    Column("montant", Numeric(14, 2), nullable=False),
-)
-fait_objectifs = Table(
-    "fait_objectifs", metier,
-    Column("mois", String(7), primary_key=True),
-    Column("objectif", Numeric(14, 2), nullable=False),
-)
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text
 
 technique = MetaData()
 
@@ -58,8 +9,27 @@ journal = Table(
     Column("id", Integer, primary_key=True),
     Column("debut", DateTime, nullable=False),  # UTC
     Column("fin", DateTime),
-    Column("mode", String(12), nullable=False),
+    Column("mode", String(12), nullable=False),  # nouveautes, complet, construction
     Column("statut", String(12), nullable=False),  # en_cours, reussie, echouee, interrompue
     Column("message", Text),
-    Column("detail", Text),  # JSON : lignes lues par table
+    Column("detail", Text),  # JSON : {"lignes": {source: {table: n}}, "tables": {nom: {lignes, avertissements}}}
+)
+# Tables et colonnes choisies par l'utilisateur dans chaque source.
+selection = Table(
+    "selection_source", technique,
+    Column("source", String(60), primary_key=True),
+    Column("nom_table", String(200), primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : voir selections.TableChoisie
+)
+# Réglages avec lesquels chaque table brute a été copiée : s'ils changent, elle est recopiée en entier.
+copie = Table(
+    "copie_brute", technique,
+    Column("nom", String(63), primary_key=True),
+    Column("signature", Text, nullable=False),
+)
+# Tables d'entrepôt décrites par l'utilisateur.
+recette = Table(
+    "recette", technique,
+    Column("nom", String(50), primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : voir recettes.Recette
 )

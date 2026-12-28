@@ -139,4 +139,4 @@ if __name__ == "__main__":
         ajouter_ventes(base_boutique, base_magasin, datetime.now(), 1, 8, 12, random.Random())
     else:
         creer_sources(base_boutique, base_magasin)
-        print("Sources de démonstration prêtes. Étape suivante : python -m app.sync")
+        print("Sources de démonstration prêtes. Étape suivante : python -m app")

@@ -2,17 +2,19 @@
 
 import os
 import random
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import MetaData, text
 
 os.environ.setdefault("CLE_PSEUDO", "cle-de-test")
 os.environ["DATAHUB_TEST"] = "1"
 
-from app import config, demo, extraction, sync  # noqa: E402
-from app.modele import dim_client, fait_ventes, metier, technique  # noqa: E402
+from app import config, demo, extraction, recettes, sync  # noqa: E402
+from app.api import app  # noqa: E402
 
 
 @pytest.fixture
@@ -24,25 +26,36 @@ def bases(tmp_path, monkeypatch):
         monkeypatch.setattr(module, "RACINE", tmp_path)
     monkeypatch.setattr(config, "_entrepot", None)
     b, m, dwh = demo.moteur_demo("SOURCE_BOUTIQUE_URL"), demo.moteur_demo("SOURCE_MAGASIN_URL"), config.entrepot()
-    metier.drop_all(dwh)
-    technique.drop_all(dwh)
-    with dwh.begin() as c:
-        for s in config.lire_sources():
-            for t in s.get("tables", [None]):
-                c.execute(text(f"DROP TABLE IF EXISTS raw_{s['nom']}" + (f"_{t['nom']}" if t else "")))
+    anciennes = MetaData()
+    anciennes.reflect(dwh)
+    anciennes.drop_all(dwh)
+    dwh.dispose()
+    monkeypatch.setattr(config, "_entrepot", None)
     demo.creer_sources(b, m)
+    dwh = config.entrepot()
     yield b, m, dwh
     for moteur in (b, m, dwh):
         moteur.dispose()
 
 
+@pytest.fixture
+def api(bases):
+    return TestClient(app, base_url="http://localhost", headers={"X-DataHub": "1"})
+
+
+@pytest.fixture
+def exemple(api):
+    assert api.post("/api/exemple").status_code == 204
+    return api
+
+
 def valeur(moteur, requete):
     with moteur.connect() as c:
-        return c.scalar(requete if not isinstance(requete, str) else text(requete))
+        return c.scalar(text(requete))
 
 
-def reussie(**options):
-    bilan = sync.synchroniser(**options)
+def reussie(mode="nouveautes"):
+    bilan = sync.synchroniser(mode)
     assert bilan["statut"] == "reussie", bilan["message"]
     return bilan["detail"]
 
@@ -52,42 +65,138 @@ def attendu(b, m):
     return float(ligne) + float(valeur(m, "SELECT SUM(total_centimes) FROM tickets")) / 100
 
 
-def test_chiffre_affaires_et_clients_communs(bases):
-    b, m, dwh = bases
-    reussie()
-    assert float(valeur(dwh, select(func.sum(fait_ventes.c.montant)))) == pytest.approx(attendu(b, m), abs=0.01)
-    assert valeur(dwh, select(func.count()).select_from(dim_client)) == 80 + 60 - 30 + 1
-    assert valeur(dwh, select(func.count()).select_from(dim_client).where(dim_client.c.canaux == "boutique et magasin")) == 30
+def choisir(api, source, *tables):
+    return api.put(f"/api/sources/{source}/selection", json=list(tables))
 
 
-def test_nouveautes_seulement_et_mise_a_jour(bases):
+def table_simple(**options):
+    """Table « villes » construite sur les clients de la boutique."""
+    return {
+        "nom": "villes", "colonnes": [{"nom": "ville", "type": "texte"}], "cle": ["ville"],
+        "origines": [{"table": "boutique/clients", "valeurs": [{"colonne": "boutique/clients/ville", "traitement": "majuscules"}]}], **options,
+    }
+
+
+def test_exemple_ventes(bases, exemple):
     b, m, dwh = bases
-    total = reussie()["boutique"]["commandes"]
+    detail = reussie()
+    assert float(valeur(dwh, "SELECT SUM(montant) FROM dw_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
+    assert detail["tables"]["clients"]["lignes"] == 80 + 60 - 30
+    assert detail["tables"]["produits"]["lignes"] == 9
+    assert valeur(dwh, "SELECT COUNT(*) FROM dw_produits WHERE categorie IS NULL OR nom = 'ATLAS ILLUSTRÉ'") == 0
+    assert all(t["avertissements"] == [] for t in detail["tables"].values())
+    assert exemple.post("/api/exemple").status_code == 400
+
+
+def test_nouveautes_et_mise_a_jour(bases, exemple):
+    b, m, dwh = bases
+    total = reussie()["lignes"]["boutique"]["commandes"]
     demo.ajouter_ventes(b, m, datetime.now(), 1, 8, 12, random.Random(1))
     with b.begin() as c:
         c.execute(text("UPDATE commandes SET statut = 'annulee', modifie_le = :d WHERE id = 1"), {"d": datetime.now()})
-    detail = reussie()
-    assert 0 < detail["boutique"]["commandes"] < 50 < total
-    assert detail["magasin"]["tickets"] < 50
-    assert float(valeur(dwh, select(func.sum(fait_ventes.c.montant)))) == pytest.approx(attendu(b, m), abs=0.01)
+    lues = reussie()["lignes"]
+    assert 0 < lues["boutique"]["commandes"] < 50 < total
+    assert float(valeur(dwh, "SELECT SUM(montant) FROM dw_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
 
 
-def test_suppression_vue_par_la_copie_complete(bases):
-    b, m, dwh = bases
+def test_suppression_vue_par_la_copie_complete(bases, exemple):
+    _, m, dwh = bases
     reussie()
     with m.begin() as c:
         c.execute(text("DELETE FROM tickets WHERE id = 1"))
-    reussie(complet=True)
+    reussie("complet")
     assert valeur(dwh, "SELECT COUNT(*) FROM raw_magasin_tickets WHERE id = 1") == 0
 
 
-def test_aucune_donnee_personnelle(bases):
+def test_choix_libre_de_l_utilisateur(bases, api):
     dwh = bases[2]
+    structure = {s["nom"]: s for s in api.get("/api/sources").json()}
+    clients = next(t for t in structure["boutique"]["tables"] if t["nom"] == "clients")
+    conseils = {c["nom"]: c["conseil"] for c in clients["colonnes"]}
+    assert conseils["email"] == "masquer" and conseils["nom"] == "ignorer" and conseils["ville"] == "copier"
+    assert "telephone" not in conseils  # interdite dans sources.yml
+
+    assert choisir(api, "boutique", {"nom": "clients", "colonnes": ["ville"]}).status_code == 204
     reussie()
     with dwh.connect() as c:
-        lignes = c.execute(text("SELECT * FROM raw_boutique_clients")).mappings().all()
-    assert {"nom", "telephone"}.isdisjoint(lignes[0].keys())
-    assert all("@" not in l["email"] and len(l["email"]) == 64 for l in lignes)
+        assert list(c.execute(text("SELECT * FROM raw_boutique_clients")).keys()) == ["ville"]
+    assert len(api.post("/api/recettes/apercu", json=table_simple()).json()["lignes"]) == 5
+    assert api.put("/api/recettes/villes?creation=true", json=table_simple()).status_code == 204
+    assert "existe déjà" in api.put("/api/recettes/villes?creation=true", json=table_simple()).json()["detail"]
+    assert reussie("construction")["tables"]["villes"]["lignes"] == 5
+    assert valeur(dwh, "SELECT COUNT(*) FROM dw_villes WHERE ville = 'PARIS'") == 1
+
+    # Une table utilisée ne peut pas être retirée, puis tout disparaît quand on supprime.
+    assert "villes" in choisir(api, "boutique").json()["detail"]
+    assert api.delete("/api/recettes/villes").status_code == 204
+    assert choisir(api, "boutique").status_code == 204
+    reussie()
+    with dwh.connect() as c:
+        assert not {"dw_villes", "raw_boutique_clients"} & set(extraction.inspect(c).get_table_names())
+
+
+def test_selection_refusee(api):
+    refus = [
+        {"nom": "absente", "colonnes": ["id"]},
+        {"nom": "clients", "colonnes": []},
+        {"nom": "clients", "colonnes": ["telephone"]},
+        {"nom": "clients", "colonnes": ["ville", "modifie_le"], "curseur": "modifie_le"},
+        {"nom": "clients", "colonnes": ["id", "ville"], "curseur": "ville"},
+    ]
+    assert [choisir(api, "boutique", t).status_code for t in refus] == [400] * len(refus)
+
+
+def test_masquer_apres_coup_efface_les_valeurs_en_clair(bases, api):
+    dwh = bases[2]
+    table = {"nom": "clients", "colonnes": ["id", "email", "modifie_le"], "curseur": "modifie_le"}
+    choisir(api, "boutique", table)
+    reussie()
+    assert "@" in valeur(dwh, "SELECT MIN(email) FROM raw_boutique_clients")
+    choisir(api, "boutique", {**table, "masquer": ["email"]})
+    reussie()
+    assert valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_clients WHERE email LIKE '%@%' OR LENGTH(email) <> 64") == 0
+
+
+def test_recette_refusee(api):
+    choisir(api, "boutique", {"nom": "clients", "colonnes": ["id", "ville"]})
+    base = table_simple()
+    refus = [
+        table_simple(nom="Mes Villes"),
+        table_simple(cle=["pays"]),
+        table_simple(colonnes=[*base["colonnes"], *base["colonnes"]]),
+        table_simple(origines=[{"table": "boutique/produits", "valeurs": [{}]}]),
+        table_simple(origines=[{"table": "boutique/clients", "valeurs": [{"colonne": "boutique/clients/email"}]}]),
+        table_simple(origines=[{"table": "boutique/clients", "valeurs": [{"colonne": "boutique/clients/id", "calcul": "*", "par_nombre": 2}]}]),
+    ]
+    codes = [api.put(f"/api/recettes/{r['nom']}", json=r) for r in refus]
+    assert all(r.status_code in (400, 422) and isinstance(r.json()["detail"], str) for r in codes)
+
+
+def test_avertissements(bases, api):
+    """Valeurs illisibles et liaison qui multiplie les lignes : signalées, sans bloquer."""
+    choisir(api, "boutique", {"nom": "commandes", "colonnes": ["id", "statut"]}, {"nom": "lignes_commande", "colonnes": ["commande_id"]})
+    recette = {
+        "nom": "essai", "colonnes": [{"nom": "statut", "type": "nombre"}],
+        "origines": [{
+            "table": "boutique/commandes",
+            "jointures": [{"table": "boutique/lignes_commande", "gauche": "boutique/commandes/id", "droite": "commande_id"}],
+            "valeurs": [{"colonne": "boutique/commandes/statut"}],
+        }],
+    }
+    assert api.put("/api/recettes/essai", json=recette).status_code == 204
+    messages = " ".join(reussie()["tables"]["essai"]["avertissements"])
+    assert "multiplient" in messages and "impossibles à lire" in messages
+
+
+def test_echec_sans_effet(bases, exemple):
+    b, _, dwh = bases
+    reussie()
+    avant = valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes")
+    demo.ajouter_ventes(b, bases[1], datetime.now(), 1, 8, 12, random.Random(1))
+    os.remove(extraction.RACINE / "data" / "objectifs.csv")
+    bilan = sync.synchroniser("complet")
+    assert bilan["statut"] == "echouee" and "introuvable" in bilan["message"]
+    assert avant == (valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes"))
 
 
 def test_source_en_lecture_seule(bases):
@@ -98,43 +207,50 @@ def test_source_en_lecture_seule(bases):
     assert valeur(bases[0], "SELECT COUNT(*) FROM lignes_commande") > 0
 
 
-def test_echec_sans_effet_sur_l_entrepot(bases):
-    b, m, dwh = bases
+def test_exploration(bases, exemple):
     reussie()
-    avant = valeur(dwh, select(func.sum(fait_ventes.c.montant)))
-    with m.begin() as c:
-        c.execute(text("INSERT INTO tickets (id, date_vente, code_article, qte, total_centimes) VALUES (999999, '01/01/2026', 'inconnu', 1, 100)"))
-    bilan = sync.synchroniser()
-    assert bilan["statut"] == "echouee" and "tickets de caisse" in bilan["message"]
-    assert valeur(dwh, select(func.sum(fait_ventes.c.montant))) == avant
-    assert valeur(dwh, "SELECT COUNT(*) FROM raw_magasin_tickets WHERE id = 999999") == 0
+    ventes = next(t for t in exemple.get("/api/entrepot").json() if t["nom"] == "ventes")
+    assert len(exemple.get("/api/entrepot/ventes/lignes?debut=10&nombre=25").json()) == 25 < ventes["lignes"]
+    g = exemple.get("/api/entrepot/ventes/graphique?axe=jour&mesure=montant&serie=canal").json()
+    assert {s["nom"] for s in g["series"]} == {"Boutique en ligne", "Magasins"}
+    assert sum(sum(s["valeurs"]) for s in g["series"]) == pytest.approx(g["total"], abs=0.01)
+    g = exemple.get("/api/entrepot/ventes/graphique?axe=canal&serie=reference").json()
+    assert len(g["series"]) == 5 and sum(sum(s["valeurs"]) for s in g["series"]) == ventes["lignes"]
+    assert exemple.get("/api/entrepot/ventes/graphique?axe=pirate").status_code == 400
 
 
-def test_nouvelle_colonne(bases):
-    b, _, dwh = bases
-    total = reussie()["boutique"]["produits"]
-    with b.begin() as c:
-        c.execute(text("ALTER TABLE produits ADD COLUMN poids INTEGER"))
-    assert reussie()["boutique"]["produits"] == total
-    assert valeur(dwh, "SELECT COUNT(poids) FROM raw_boutique_produits") == 0
+def test_premiere_ouverture_simultanee(api, monkeypatch, tmp_path):
+    monkeypatch.setenv("DWH_URL", f"sqlite:///{(tmp_path / 'neuf').as_posix()}.db")
+    monkeypatch.setattr(config, "_entrepot", None)
+    with ThreadPoolExecutor(8) as taches:
+        assert {r.status_code for r in taches.map(lambda _: api.get("/api/recettes"), range(8))} == {200}
+    config.entrepot().dispose()
 
 
-def test_api(bases):
-    from app.api import app
-
-    client = TestClient(app, base_url="http://localhost")
-    assert client.get("/api/entrepot").json() is None
-    assert client.post("/api/syncs").status_code == 422
+def test_protections_api(bases, exemple):
+    assert TestClient(app, base_url="http://localhost").post("/api/syncs").status_code == 403
     assert TestClient(app, base_url="http://pirate.example").get("/api/syncs").status_code == 400
     verrou = sync.prendre_verrou()
-    assert client.post("/api/syncs", headers={"X-DataHub": "1"}).status_code == 409
+    assert exemple.post("/api/syncs").status_code == 409
+    assert exemple.delete("/api/recettes/ventes").status_code == 409
     verrou.release()
-    reussie()
-    resume = client.get("/api/entrepot").json()
-    assert resume["clients_communs"] == 30
-    assert sum(m["boutique"] + m["magasin"] for m in resume["mois"]) == pytest.approx(resume["chiffre_affaires"], abs=0.01)
-    assert client.get("/api/syncs").json()[0]["statut"] == "reussie"
-    assert "url" not in client.get("/api/sources").text
+
+
+@pytest.mark.parametrize(("texte", "resultat"), [("1 234,50 €", Decimal("1234.50")), ("-3", Decimal(-3)), ("abc", None), ("", None), ("nan", None)])
+def test_nombres(texte, resultat):
+    assert recettes.en_nombre(texte) == resultat
+
+
+@pytest.mark.parametrize(("texte", "resultat"), [("31/12/2025", date(2025, 12, 31)), ("2025-01-02 10:00", date(2025, 1, 2)), ("31/02/2025", None), ("hier", None)])
+def test_dates(texte, resultat):
+    assert recettes.en_date(texte) == resultat
+
+
+def test_filtres():
+    assert recettes.garder(10, "superieur", "9") and not recettes.garder("10", "inferieur", "9")
+    assert recettes.garder(date(2025, 5, 1), "superieur", "30/04/2025")
+    assert recettes.garder(" Paris", "egal", "paris") and recettes.garder(None, "different", "x")
+    assert recettes.garder("  ", "vide", "") and not recettes.garder(None, "egal", "")
 
 
 def test_message_sans_mot_de_passe():

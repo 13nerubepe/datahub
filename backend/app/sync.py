@@ -1,4 +1,4 @@
-"""Synchronisation complète : extraction, transformation, journal.
+"""Synchronisation : copie des sources, construction des tables, journal.
 
 En ligne de commande : python -m app.sync [--complet]
 """
@@ -11,9 +11,10 @@ from filelock import FileLock, Timeout
 from sqlalchemy import insert, update
 
 from .config import RACINE, entrepot, lire_sources, message_sur
-from .extraction import copier_source
-from .modele import journal, technique
-from .transformation import transformer
+from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
+from .modele import journal
+from .recettes import construire, lire_recettes, verifier_recette
+from .selections import lire_selection
 
 
 class DejaEnCours(Exception):
@@ -24,28 +25,37 @@ def maintenant() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def synchroniser(complet: bool = False, verrou: FileLock | None = None) -> dict:
-    """Lance une synchronisation. Tout est validé d'un bloc : en cas d'erreur, l'entrepôt ne change pas."""
+def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> dict:
+    """Lance une synchronisation. Tout est validé d'un bloc : en cas d'erreur, l'entrepôt ne change pas.
+
+    mode : nouveautes, complet, ou construction (reconstruit les tables sans relire les sources)
+    """
     verrou = verrou or prendre_verrou()
     try:
         dwh = entrepot()
-        technique.create_all(dwh)
         with dwh.begin() as connexion:
             # Nous avons le verrou : une ligne encore « en cours » vient d'un arrêt brutal.
             connexion.execute(update(journal).where(journal.c.statut == "en_cours").values(statut="interrompue", fin=maintenant()))
             identifiant = connexion.execute(
-                insert(journal).values(debut=maintenant(), mode="complet" if complet else "nouveautes", statut="en_cours")
+                insert(journal).values(debut=maintenant(), mode=mode, statut="en_cours")
             ).inserted_primary_key[0]
 
-        detail: dict[str, dict[str, int]] = {}
-        etape = "configuration"
+        detail: dict[str, dict] = {"lignes": {}, "tables": {}}
+        etape = "Configuration"
         try:
             with dwh.begin() as connexion:
-                for source in lire_sources():
-                    etape = source["libelle"]
-                    detail[source["nom"]] = copier_source(source, connexion, complet)
-                etape = "Transformation"
-                transformer(connexion)
+                choix = lire_selection(connexion)
+                recettes = lire_recettes(connexion)
+                for recette in recettes:
+                    verifier_recette(recette, choix)
+                if mode != "construction":
+                    sources = [s for s in lire_sources() if s["nom"] in choix]
+                    for source in sources:
+                        etape = source["libelle"]
+                        detail["lignes"][source["nom"]] = copier_source(source, choix[source["nom"]], connexion, mode == "complet")
+                    supprimer_copies_inutiles({nom_brut(s["nom"], t) for s in sources for t in choix[s["nom"]]}, connexion)
+                etape = "Construction"
+                detail["tables"] = construire(recettes, connexion)
             resultat = {"statut": "reussie", "message": None}
         except Exception as erreur:
             resultat = {"statut": "echouee", "message": f"{etape} : {message_sur(erreur)}"}
@@ -70,11 +80,15 @@ def prendre_verrou() -> FileLock:
 
 if __name__ == "__main__":
     try:
-        bilan = synchroniser(complet="--complet" in sys.argv[1:])
+        bilan = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes")
     except Exception as erreur:
         sys.exit(message_sur(erreur))
-    for source, tables in bilan["detail"].items():
-        print(source, ":", ", ".join(f"{table} {n}" for table, n in tables.items()))
     if bilan["statut"] != "reussie":
         sys.exit(f"Échec. {bilan['message']}")
+    if not bilan["detail"]["lignes"]:
+        print("Aucune table choisie. Ouvrez la page Sources de l'interface.")
+    for source, tables in bilan["detail"]["lignes"].items():
+        print("Copié depuis", source, ":", ", ".join(f"{table} {n}" for table, n in tables.items()))
+    for nom, table in bilan["detail"]["tables"].items():
+        print("Construit :", nom, f"({table['lignes']} lignes)", *table["avertissements"], sep=" ")
     print("Synchronisation réussie.")

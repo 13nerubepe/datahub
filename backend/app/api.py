@@ -2,106 +2,202 @@
 
 import json
 import threading
+from contextlib import contextmanager
 from datetime import UTC
+from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, inspect, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import exploration
 from .config import ConfigError, entrepot, lire_sources, message_sur
-from .modele import dim_client, dim_date, dim_produit, fait_objectifs, fait_ventes, journal
+from .exemple import RECETTES, SELECTION
+from .extraction import lister_tables
+from .modele import journal
+from .recettes import Recette, apercu, enregistrer_recette, lire_recettes, supprimer_recette, verifier_recette
+from .selections import TableChoisie, enregistrer_selection, lire_selection, verifier_selection
 from .sync import DejaEnCours, prendre_verrou, synchroniser
 
 app = FastAPI(title="DataHub", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+
+
+@app.middleware("http")
+async def refuser_autres_sites(requete: Request, suite):
+    """Empêche un autre site ouvert dans le navigateur de modifier DataHub : il ne peut pas envoyer cet en-tête."""
+    if requete.method not in ("GET", "HEAD") and "x-datahub" not in requete.headers:
+        return JSONResponse({"detail": "En-tête X-DataHub manquant."}, status_code=403)
+    return await suite(requete)
+
+
 # L'API n'a pas encore de connexion utilisateur : elle ne répond que sur la machine locale.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
 @app.exception_handler(ConfigError)
-@app.exception_handler(OperationalError)
 def erreur_config(_, erreur: Exception):
+    return JSONResponse({"detail": str(erreur)}, status_code=400)
+
+
+@app.exception_handler(DBAPIError)
+def erreur_base(_, erreur: Exception):
     return JSONResponse({"detail": message_sur(erreur)}, status_code=503)
+
+
+@app.exception_handler(DejaEnCours)
+def erreur_verrou(_, erreur: Exception):
+    return JSONResponse({"detail": f"{erreur} Réessayez quand elle sera terminée."}, status_code=409)
+
+
+@app.exception_handler(RequestValidationError)
+def erreur_saisie(_, erreur: RequestValidationError):
+    premiere = erreur.errors()[0]
+    if premiere["type"] == "string_pattern_mismatch":
+        detail = f"Nom invalide : « {premiere['input']} ». Utilisez des minuscules, des chiffres et _, en commençant par une lettre."
+    else:
+        detail = f"Saisie incomplète ({' > '.join(str(p) for p in premiere['loc'][1:])})."
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+@contextmanager
+def lecture():
+    with entrepot().connect() as connexion:
+        yield connexion
+
+
+@contextmanager
+def ecriture():
+    """Écriture protégée : pas de changement de réglages pendant une synchronisation."""
+    verrou = prendre_verrou()
+    try:
+        with entrepot().begin() as connexion:
+            yield connexion
+    finally:
+        verrou.release()
+
+
+def _source(nom: str) -> dict:
+    source = next((s for s in lire_sources() if s["nom"] == nom), None)
+    if source is None:
+        raise HTTPException(404, "Cette source n'existe pas.")
+    return source
 
 
 @app.get("/api/sources")
 def sources():
-    return [
-        {
-            "nom": s["nom"], "libelle": s["libelle"], "type": s["type"],
-            "tables": [
-                {"nom": t["nom"], "increment": bool(t.get("curseur")), "masquees": t.get("masquer", []), "exclues": t.get("exclure", [])}
-                for t in s.get("tables", [{**s, "curseur": None}])
-            ],
-        }
-        for s in lire_sources()
-    ]
+    with lecture() as dwh:
+        choix = lire_selection(dwh)
+    resultat = []
+    for source in lire_sources():
+        try:
+            tables, erreur = lister_tables(source), None
+        except Exception as e:  # une source injoignable ne doit pas cacher les autres
+            tables, erreur = [], message_sur(e)
+        resultat.append({
+            "nom": source["nom"], "libelle": source["libelle"], "type": source["type"], "tables": tables, "erreur": erreur,
+            "selection": list(choix.get(source["nom"], {}).values()),
+        })
+    return resultat
+
+
+@app.put("/api/sources/{nom}/selection", status_code=204)
+def choisir_tables(nom: str, tables: list[TableChoisie]):
+    source = _source(nom)
+    verifier_selection(tables, lister_tables(source))
+    with ecriture() as dwh:
+        enregistrer_selection(nom, tables, dwh)
+        choix = lire_selection(dwh)
+        for recette in lire_recettes(dwh):
+            verifier_recette(recette, choix)
+
+
+@app.get("/api/recettes")
+def recettes():
+    with lecture() as dwh:
+        return lire_recettes(dwh)
+
+
+@app.post("/api/recettes/apercu")
+def voir_apercu(recette: Recette):
+    with lecture() as dwh:
+        verifier_recette(recette, lire_selection(dwh))
+        return apercu(recette, dwh)
+
+
+@app.put("/api/recettes/{nom}", status_code=204)
+def enregistrer(nom: str, recette: Recette, creation: bool = False):
+    if recette.nom != nom:
+        raise HTTPException(400, "Le nom de la table ne correspond pas à l'adresse.")
+    with ecriture() as dwh:
+        if creation and any(r.nom == nom for r in lire_recettes(dwh)):
+            raise ConfigError(f"Une table nommée {nom} existe déjà.")
+        verifier_recette(recette, lire_selection(dwh))
+        enregistrer_recette(recette, dwh)
+
+
+@app.delete("/api/recettes/{nom}", status_code=204)
+def supprimer(nom: str):
+    with ecriture() as dwh:
+        supprimer_recette(nom, dwh)
+
+
+@app.post("/api/exemple", status_code=204)
+def charger_exemple():
+    """Installe l'exemple Ventes, seulement si rien n'a encore été choisi ni construit."""
+    connues = {s["nom"]: s for s in lire_sources()}
+    if not set(SELECTION) <= set(connues):
+        raise ConfigError("L'exemple a besoin des sources de démonstration.")
+    for nom, tables in SELECTION.items():
+        verifier_selection(tables, lister_tables(connues[nom]))
+    with ecriture() as dwh:
+        if lire_selection(dwh) or lire_recettes(dwh):
+            raise ConfigError("L'exemple ne peut être chargé que dans un entrepôt vide.")
+        for nom, tables in SELECTION.items():
+            enregistrer_selection(nom, tables, dwh)
+        for recette in RECETTES:
+            enregistrer_recette(recette, dwh)
 
 
 @app.get("/api/syncs")
 def syncs():
-    dwh = entrepot()
-    if not inspect(dwh).has_table(journal.name):
-        return []
-    with dwh.connect() as connexion:
-        lignes = connexion.execute(select(journal).order_by(journal.c.id.desc()).limit(20)).mappings().all()
-    return [
-        {
+    with lecture() as dwh:
+        lignes = dwh.execute(select(journal).order_by(journal.c.id.desc()).limit(20)).mappings().all()
+    resultat = []
+    for ligne in lignes:
+        detail = json.loads(ligne["detail"] or "{}")
+        resultat.append({
             **ligne,
             "debut": ligne["debut"].replace(tzinfo=UTC),
             "fin": ligne["fin"] and ligne["fin"].replace(tzinfo=UTC),
-            "detail": json.loads(ligne["detail"] or "{}"),
-        }
-        for ligne in lignes
-    ]
+            "detail": {"lignes": detail.get("lignes", {}), "tables": detail.get("tables", {})},
+        })
+    return resultat
 
 
-# L'en-tête obligatoire empêche un autre site ouvert dans le navigateur de déclencher une synchronisation.
 @app.post("/api/syncs", status_code=202)
-def lancer(complet: bool = False, x_datahub: str = Header()):
+def lancer(mode: Literal["nouveautes", "complet", "construction"] = "nouveautes"):
     entrepot()
-    try:
-        verrou = prendre_verrou()
-    except DejaEnCours as erreur:
-        raise HTTPException(409, str(erreur)) from erreur
-    threading.Thread(target=synchroniser, args=(complet, verrou)).start()
+    verrou = prendre_verrou()
+    threading.Thread(target=synchroniser, args=(mode, verrou)).start()
     return {"statut": "en_cours"}
 
 
 @app.get("/api/entrepot")
-def resume():
-    dwh = entrepot()
-    if not inspect(dwh).has_table(fait_ventes.name):
-        return None
-    montant = func.sum(fait_ventes.c.montant)
-    with dwh.connect() as connexion:
-        total, ventes = connexion.execute(select(montant, func.count())).one()
-        if not ventes:
-            return None
-        clients = select(func.count()).select_from(dim_client).where(dim_client.c.id_client != 0)
-        par_mois = connexion.execute(
-            select(dim_date.c.mois, fait_ventes.c.canal, montant)
-            .join(dim_date, dim_date.c.id_date == fait_ventes.c.id_date)
-            .group_by(dim_date.c.mois, fait_ventes.c.canal)
-        ).all()
-        objectifs = {m: float(o) for m, o in connexion.execute(select(fait_objectifs.c.mois, fait_objectifs.c.objectif))}
-        produits = connexion.execute(
-            select(dim_produit.c.nom, dim_produit.c.categorie, func.sum(fait_ventes.c.quantite), montant)
-            .join(dim_produit, dim_produit.c.id_produit == fait_ventes.c.id_produit)
-            .group_by(dim_produit.c.id_produit, dim_produit.c.nom, dim_produit.c.categorie)
-            .order_by(montant.desc()).limit(10)
-        ).all()
-        mois = sorted({m for m, _, _ in par_mois} | set(objectifs))
-        valeurs = {(m, c): float(v) for m, c, v in par_mois}
-        return {
-            "chiffre_affaires": float(total),
-            "ventes": ventes,
-            "clients": connexion.scalar(clients),
-            "clients_communs": connexion.scalar(clients.where(dim_client.c.canaux == "boutique et magasin")),
-            "mois": [
-                {"mois": m, "boutique": valeurs.get((m, "boutique"), 0), "magasin": valeurs.get((m, "magasin"), 0), "objectif": objectifs.get(m)}
-                for m in mois
-            ],
-            "produits": [{"nom": n, "categorie": c, "quantite": q, "montant": float(v)} for n, c, q, v in produits],
-        }
+def tables_construites():
+    with lecture() as dwh:
+        return exploration.lister(dwh)
+
+
+@app.get("/api/entrepot/{nom}/lignes")
+def lignes(nom: str, debut: int = Query(0, ge=0), nombre: int = Query(10, ge=1, le=100)):
+    with lecture() as dwh:
+        return exploration.lire_lignes(nom, debut, nombre, dwh)
+
+
+@app.get("/api/entrepot/{nom}/graphique")
+def graphique(nom: str, axe: str, mesure: str | None = None, serie: str | None = None):
+    with lecture() as dwh:
+        return exploration.graphique(nom, axe, mesure, serie, dwh)

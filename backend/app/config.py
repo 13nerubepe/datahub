@@ -2,12 +2,15 @@
 
 import os
 import re
+import threading
 from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import make_url
+
+from .modele import technique
 
 RACINE = Path(__file__).resolve().parent.parent
 NOM_VALIDE = re.compile(r"[a-z][a-z0-9_]*")
@@ -35,7 +38,8 @@ def creer_moteur(adresse: str, lecture_seule: bool = False) -> Engine:
             raise ConfigError(f"Le fichier {chemin.name} est introuvable. Lancez : python -m app.demo")
         chemin.parent.mkdir(parents=True, exist_ok=True)
         url = url.set(database=str(chemin))
-    moteur = create_engine(url, pool_pre_ping=True)
+    options = {} if dialecte == "sqlite" else {"connect_timeout": 10}
+    moteur = create_engine(url, pool_pre_ping=True, connect_args=options)
 
     if lecture_seule:
         # Deuxième protection, en plus du compte en lecture seule : la session refuse toute écriture.
@@ -58,26 +62,43 @@ def creer_moteur(adresse: str, lecture_seule: bool = False) -> Engine:
     return moteur
 
 
+def _transactions_sqlite(moteur: Engine) -> None:
+    """Par défaut, Python valide seul les créations de tables SQLite. On veut pouvoir tout annuler en cas d'échec."""
+
+    @event.listens_for(moteur, "connect")
+    def desactiver(connexion, _):
+        connexion.isolation_level = None
+
+    @event.listens_for(moteur, "begin")
+    def commencer(connexion):
+        connexion.exec_driver_sql("BEGIN")
+
+
 _entrepot: Engine | None = None
+_ouverture = threading.Lock()
 
 
 def entrepot() -> Engine:
+    """Ouvre l'entrepôt une seule fois et crée ses tables techniques, même si plusieurs requêtes arrivent ensemble."""
     global _entrepot
-    if _entrepot is None:
-        _entrepot = creer_moteur(variable("DWH_URL"))
-        if _entrepot.dialect.name == "sqlite":
-            # Permet de consulter l'entrepôt pendant une synchronisation.
-            with _entrepot.connect() as connexion:
-                connexion.exec_driver_sql("PRAGMA journal_mode = WAL")
-    return _entrepot
+    with _ouverture:
+        if _entrepot is None:
+            moteur = creer_moteur(variable("DWH_URL"))
+            if moteur.dialect.name == "sqlite":
+                _transactions_sqlite(moteur)
+                # Permet de consulter l'entrepôt pendant une synchronisation.
+                with moteur.connect() as connexion:
+                    connexion.connection.execute("PRAGMA journal_mode = WAL")
+            technique.create_all(moteur)
+            _entrepot = moteur
+        return _entrepot
 
 
 def lire_sources(chemin: Path = RACINE / "sources.yml") -> list[dict]:
     sources = yaml.safe_load(chemin.read_text(encoding="utf-8")) or []
     for source in sources:
-        noms = [source["nom"], *(t["nom"] for t in source.get("tables", []))]
-        if not NOM_VALIDE.fullmatch(noms[0]):
-            raise ConfigError(f"Nom de source invalide : {noms[0]} (minuscules, chiffres et _ seulement).")
+        if not NOM_VALIDE.fullmatch(source["nom"]):
+            raise ConfigError(f"Nom de source invalide : {source['nom']} (minuscules, chiffres et _ seulement).")
         if source["type"] not in ("base", "csv"):
             raise ConfigError(f"Type inconnu pour la source {source['nom']} : {source['type']}.")
     return sources

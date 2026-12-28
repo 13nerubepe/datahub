@@ -20,8 +20,9 @@ export class AppMenu {
         {
             label: 'Entrepôt',
             items: [
-                { label: 'Data warehouse', icon: 'pi pi-fw pi-chart-bar', routerLink: ['/entrepot'] },
-                { label: 'Sources', icon: 'pi pi-fw pi-sync', routerLink: ['/sources'] }
+                { label: 'Sources', icon: 'pi pi-fw pi-sync', routerLink: ['/sources'] },
+                { label: 'Traitement', icon: 'pi pi-fw pi-sliders-h', routerLink: ['/traitement'] },
+                { label: 'Data warehouse', icon: 'pi pi-fw pi-chart-bar', routerLink: ['/entrepot'] }
             ]
         },
         {

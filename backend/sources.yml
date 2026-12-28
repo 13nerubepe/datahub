@@ -1,32 +1,19 @@
-# Sources copiées dans l'entrepôt.
+# Sources que DataHub peut lire. Les tables et les colonnes se choisissent ensuite dans l'interface.
 #
-# type: base ou csv
-# url_env: nom de la variable du fichier .env qui contient l'adresse de la base
-# Pour chaque table :
-#   curseur : colonne de date de modification (ou identifiant croissant). Seules les nouveautés sont copiées.
-#             Sans curseur, la table est recopiée en entier à chaque synchronisation.
-#   cle     : clé primaire, à préciser seulement si la base ne la déclare pas
-#   masquer : colonnes personnelles remplacées par un code (le même email donne toujours le même code)
-#   exclure : colonnes qui ne sont jamais copiées
+# type      : base ou csv
+# url_env   : nom de la variable du fichier .env qui contient l'adresse de la base
+# interdire : tables ou colonnes (table.colonne) jamais proposées à l'utilisateur
 
 - nom: boutique
   libelle: Boutique en ligne
   type: base
   url_env: SOURCE_BOUTIQUE_URL
-  tables:
-    - { nom: clients, curseur: modifie_le, masquer: [email], exclure: [nom, telephone] }
-    - { nom: produits, curseur: modifie_le }
-    - { nom: commandes, curseur: modifie_le }
-    - { nom: lignes_commande, curseur: id }
+  interdire: [clients.telephone]
 
 - nom: magasin
   libelle: Caisses des magasins
   type: base
   url_env: SOURCE_MAGASIN_URL
-  tables:
-    - { nom: porteurs_carte, masquer: [mail], exclure: [nom_complet] }
-    - { nom: articles }
-    - { nom: tickets, curseur: id }
 
 - nom: objectifs
   libelle: Objectifs de vente (CSV)
