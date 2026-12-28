@@ -12,7 +12,7 @@ import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { addColumn, cleanOrigin, emptyValue, removeColumn, targetType, toIdentifier } from '@/app/core/recipe';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, Origin, Preview, Recipe, Source, SourceColumn, Value, WarehouseApi } from '@/app/core/warehouse.api';
+import { apiError, Origin, Preview, Recipe, RecipeColumn, Source, SourceColumn, Value, WarehouseApi } from '@/app/core/warehouse.api';
 
 const FIXED = '=texte';
 
@@ -21,7 +21,9 @@ const FIXED = '=texte';
     template: `
         <a routerLink="/traitement" class="text-sm text-primary hover:underline">Toutes les tables</a>
         <div class="flex flex-wrap items-center justify-between gap-4 mt-2 mb-6">
-            <h1 class="text-2xl font-semibold m-0">{{ nom() ?? 'Nouvelle table' }}</h1>
+            <h1 class="text-2xl font-semibold m-0">
+                {{ nom() ?? 'Nouvelle table' }} <span class="text-muted-color font-normal">{{ gold() ? 'Gold' : 'Silver' }}</span>
+            </h1>
             @if (recipe()) {
                 <p-button label="Enregistrer et construire" icon="pi pi-check" [loading]="saving() || sync.running()" (onClick)="save()" />
             }
@@ -86,16 +88,32 @@ const FIXED = '=texte';
 
             <div class="card">
                 <h2 class="text-xl font-semibold mb-1">2. Colonnes à garder</h2>
-                <p class="text-muted-color mb-6">Cochez « Sans doublon » pour n'avoir qu'une ligne par valeur, par exemple un client présent dans deux sources.</p>
+                <p class="text-muted-color mb-6">
+                    {{
+                        gold()
+                            ? 'Choisissez les colonnes qui regroupent les lignes, comme le mois ou le produit, puis celles à calculer, comme la somme des montants.'
+                            : 'Cochez « Sans doublon » pour n’avoir qu’une ligne par valeur, par exemple un client présent dans deux sources.'
+                    }}
+                </p>
                 @for (c of r.colonnes; track c; let i = $index) {
                     <section class="border-b border-surface pb-4 mb-4">
                         <div class="flex flex-wrap items-center gap-3 mb-3">
                             <input pInputText class="w-52 font-medium" placeholder="Nom de la colonne" [attr.aria-label]="'Nom de la colonne ' + (i + 1)" [ngModel]="c.nom" (change)="rename(r, i, $event)" />
-                            <p-select [options]="types" optionLabel="label" optionValue="value" [(ngModel)]="c.type" (ngModelChange)="resetOptions(r, i)" [ariaLabel]="'Type de ' + c.nom" styleClass="w-32" />
-                            <span class="flex items-center gap-2 grow">
-                                <p-checkbox [binary]="true" [inputId]="'key' + i" [ngModel]="r.cle.includes(c.nom)" (ngModelChange)="toggleKey(r, c.nom, $event)" [disabled]="!c.nom" />
-                                <label [for]="'key' + i">Sans doublon</label>
-                            </span>
+                            @if (gold()) {
+                                <p-select [options]="aggregates" optionLabel="label" optionValue="value" [ngModel]="c.agregat" (ngModelChange)="setAggregate(r, i, $event)" [ariaLabel]="'Rôle de ' + c.nom" />
+                            }
+                            <p-select [options]="types" [disabled]="counts(c)" optionLabel="label" optionValue="value" [(ngModel)]="c.type" (ngModelChange)="resetOptions(r, i)" [ariaLabel]="'Type de ' + c.nom" styleClass="w-32" />
+                            @if (gold() && c.type === 'date' && !c.agregat) {
+                                <p-select [options]="periods" optionLabel="label" optionValue="value" [(ngModel)]="c.periode" [ariaLabel]="'Période de ' + c.nom" />
+                            }
+                            @if (gold()) {
+                                <span class="grow"></span>
+                            } @else {
+                                <span class="flex items-center gap-2 grow">
+                                    <p-checkbox [binary]="true" [inputId]="'key' + i" [ngModel]="r.cle.includes(c.nom)" (ngModelChange)="toggleKey(r, c.nom, $event)" [disabled]="!c.nom" />
+                                    <label [for]="'key' + i">Sans doublon</label>
+                                </span>
+                            }
                             <p-button icon="pi pi-trash" severity="secondary" [text]="true" [ariaLabel]="'Retirer ' + c.nom" (onClick)="remove(r, i)" />
                         </div>
                         @for (o of r.origines; track o) {
@@ -116,6 +134,8 @@ const FIXED = '=texte';
                                 />
                                 @if (v.constante !== null) {
                                     <input pInputText class="w-48" [(ngModel)]="v.constante" aria-label="Texte fixe" placeholder="Texte" />
+                                } @else if (counts(c)) {
+                                    <span class="text-sm text-muted-color">{{ v.colonne ? 'valeurs remplies' : 'toutes les lignes' }}</span>
                                 } @else if (v.colonne && c.type === 'texte') {
                                     <p-select [options]="cleanings" optionLabel="label" optionValue="value" [(ngModel)]="v.traitement" ariaLabel="Nettoyage" />
                                 } @else if (v.colonne && c.type === 'nombre') {
@@ -169,7 +189,7 @@ const FIXED = '=texte';
                             </tr>
                         </ng-template>
                     </p-table>
-                    <p class="text-sm text-muted-color mt-3 mb-0">Quelques lignes de chaque origine, avant suppression des doublons.</p>
+                    <p class="text-sm text-muted-color mt-3 mb-0">{{ gold() ? 'Calculé sur les 20 000 premières lignes au plus.' : 'Quelques lignes de chaque origine, avant suppression des doublons.' }}</p>
                 } @else {
                     <p class="text-muted-color m-0">Vérifiez le résultat sur quelques lignes avant de construire la table.</p>
                 }
@@ -186,7 +206,26 @@ export class RecipeEditor implements OnInit {
     /** Nom lu dans l'adresse, absent pour une nouvelle table. */
     nom = input<string>();
 
+    /** Niveau d'une nouvelle table, lu dans l'adresse (?niveau=gold). */
+    niveau = input<string>();
+    gold = computed(() => (this.recipe()?.niveau ?? this.niveau()) === 'gold');
+
     fixed = FIXED;
+    aggregates = [
+        { label: 'Regrouper par', value: null },
+        { label: 'Somme', value: 'somme' },
+        { label: 'Moyenne', value: 'moyenne' },
+        { label: 'Nombre', value: 'nombre' },
+        { label: 'Nombre de valeurs différentes', value: 'distinct' },
+        { label: 'Minimum', value: 'minimum' },
+        { label: 'Maximum', value: 'maximum' }
+    ];
+    periods = [
+        { label: 'chaque jour', value: null },
+        { label: 'par mois', value: 'mois' },
+        { label: 'par trimestre', value: 'trimestre' },
+        { label: 'par année', value: 'annee' }
+    ];
     types = [
         { label: 'Texte', value: 'texte' },
         { label: 'Nombre', value: 'nombre' },
@@ -218,6 +257,7 @@ export class RecipeEditor implements OnInit {
     /** Brouillon modifié directement par le formulaire. */
     recipe = signal<Recipe | null>(null);
     sources = signal<Source[]>([]);
+    private recipes = signal<Recipe[]>([]);
     error = signal('');
     saving = signal(false);
     previewing = signal(false);
@@ -228,6 +268,12 @@ export class RecipeEditor implements OnInit {
     /** Colonnes copiées, par table « source/table ». */
     private copied = computed(() => {
         const result = new Map<string, { label: string; columns: (SourceColumn & { masked: boolean })[] }>();
+        if (this.gold()) {
+            for (const r of this.recipes().filter((r) => r.niveau === 'silver')) {
+                result.set(`silver/${r.nom}`, { label: r.nom, columns: r.colonnes.map((c) => ({ nom: c.nom, type: c.type, cle: false, conseil: 'copier' as const, curseur: false, masked: false })) });
+            }
+            return result;
+        }
         for (const s of this.sources()) {
             for (const choice of s.selection) {
                 const known = s.tables.find((t) => t.nom === choice.nom)?.colonnes ?? [];
@@ -242,16 +288,18 @@ export class RecipeEditor implements OnInit {
 
     async ngOnInit() {
         try {
-            this.sources.set(await firstValueFrom(this.api.sources()));
+            const [sources, recipes] = await Promise.all([firstValueFrom(this.api.sources()), firstValueFrom(this.api.recipes())]);
+            this.sources.set(sources);
+            this.recipes.set(recipes);
             const name = this.nom();
             if (name) {
-                const found = (await firstValueFrom(this.api.recipes())).find((r) => r.nom === name);
+                const found = recipes.find((r) => r.nom === name);
                 if (found) this.recipe.set(found);
                 else this.error.set("Cette table n'existe pas ou a été supprimée.");
             } else if (this.tables().length) {
-                this.recipe.set({ nom: '', colonnes: [], cle: [], origines: [{ table: this.tables()[0].value, jointures: [], filtres: [], valeurs: [] }] });
+                this.recipe.set({ nom: '', niveau: this.gold() ? 'gold' : 'silver', colonnes: [], cle: [], origines: [{ table: this.tables()[0].value, jointures: [], filtres: [], valeurs: [] }] });
             } else {
-                this.error.set("Aucune donnée n'est copiée. Choisissez d'abord des tables dans la page Sources.");
+                this.error.set(this.gold() ? "Créez d'abord une table Silver : une table Gold la résume." : "Aucune donnée n'est copiée. Choisissez d'abord des tables dans la page Sources.");
             }
         } catch (e) {
             this.error.set(apiError(e));
@@ -275,7 +323,7 @@ export class RecipeEditor implements OnInit {
         return tables.flatMap((t) => this.columnNames(t).map((c) => ({ value: `${t}/${c}` as string | null, label: `${t.split('/')[1]}.${c}` })));
     }
 
-    valueOptions = (o: Origin) => [{ value: null as string | null, label: '(vide)' }, { value: FIXED, label: 'Texte fixe' }, ...this.refs(o)];
+    valueOptions = (o: Origin) => [{ value: null as string | null, label: '(aucune colonne)' }, { value: FIXED, label: 'Texte fixe' }, ...this.refs(o)];
     operands = (o: Origin) => [{ value: null as string | null, label: 'un nombre' }, ...this.refs(o)];
 
     setValue(v: Value, choice: string | null) {
@@ -323,13 +371,25 @@ export class RecipeEditor implements OnInit {
         r.cle = on ? [...r.cle, name] : r.cle.filter((c) => c !== name);
     }
 
+    counts = (c: RecipeColumn) => c.agregat === 'nombre' || c.agregat === 'distinct';
+
+    setAggregate(r: Recipe, index: number, aggregate: string | null) {
+        const column = r.colonnes[index];
+        column.agregat = aggregate;
+        column.periode = null;
+        if (aggregate && aggregate !== 'minimum' && aggregate !== 'maximum') column.type = 'nombre';
+        this.resetOptions(r, index);
+    }
+
     resetOptions(r: Recipe, index: number) {
+        if (r.colonnes[index].type !== 'date') r.colonnes[index].periode = null;
         for (const o of r.origines) Object.assign(o.valeurs[index], { traitement: 'aucun', calcul: null, par: null, par_nombre: null });
     }
 
     private problem(r: Recipe): string {
         if (!r.nom) return 'Donnez un nom à la table.';
         if (!r.colonnes.length) return 'Ajoutez au moins une colonne.';
+        if (r.colonnes.some((c, i) => c.agregat && c.agregat !== 'nombre' && r.origines.every((o) => !o.valeurs[i].colonne))) return 'Choisissez la colonne à calculer.';
         if (r.colonnes.some((c) => !c.nom)) return 'Donnez un nom à chaque colonne.';
         if (r.origines.some((o) => o.jointures.some((j) => !j.table || !j.gauche || !j.droite))) return 'Complétez ou retirez les tables reliées.';
         if (r.origines.some((o) => o.filtres.some((f) => !f.colonne))) return 'Choisissez la colonne de chaque filtre.';

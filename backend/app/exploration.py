@@ -18,19 +18,19 @@ def _simple(valeur):
 
 def _trouver(nom: str, dwh: Connection) -> tuple[Table, Recette]:
     recette = next((r for r in lire_recettes(dwh) if r.nom == nom), None)
-    if recette is None or not inspect(dwh).has_table(f"dw_{nom}"):
+    if recette is None or not inspect(dwh).has_table(f"{recette.niveau}_{nom}"):
         raise ConfigError(f"La table {nom} n'est pas encore construite.")
-    return Table(f"dw_{nom}", MetaData(), autoload_with=dwh), recette
+    return Table(f"{recette.niveau}_{nom}", MetaData(), autoload_with=dwh), recette
 
 
 def lister(dwh: Connection) -> list[dict]:
     resultat = []
-    for recette in lire_recettes(dwh):
-        if inspect(dwh).has_table(f"dw_{recette.nom}"):
-            table = Table(f"dw_{recette.nom}", MetaData(), autoload_with=dwh)
+    for recette in sorted(lire_recettes(dwh), key=lambda r: (r.niveau, r.nom)):  # gold d'abord
+        if inspect(dwh).has_table(f"{recette.niveau}_{recette.nom}"):
+            table = Table(f"{recette.niveau}_{recette.nom}", MetaData(), autoload_with=dwh)
             types = {c.nom: c.type for c in recette.colonnes}
             colonnes = [{"nom": c.name, "type": types.get(c.name, "texte")} for c in table.c]
-            resultat.append({"nom": recette.nom, "colonnes": colonnes, "lignes": dwh.scalar(select(func.count()).select_from(table))})
+            resultat.append({"nom": recette.nom, "niveau": recette.niveau, "colonnes": colonnes, "lignes": dwh.scalar(select(func.count()).select_from(table))})
     return resultat
 
 

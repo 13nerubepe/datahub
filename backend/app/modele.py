@@ -1,4 +1,4 @@
-"""Tables techniques de DataHub. Les données copiées sont dans raw_*, les tables construites dans dw_*."""
+"""Tables techniques de DataHub. Les données sont dans bronze_* (copies), silver_* (nettoyées) et gold_* (résumées)."""
 
 from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text
 
@@ -12,7 +12,7 @@ journal = Table(
     Column("mode", String(12), nullable=False),  # nouveautes, complet, construction
     Column("statut", String(12), nullable=False),  # en_cours, reussie, echouee, interrompue
     Column("message", Text),
-    Column("detail", Text),  # JSON : {"lignes": {source: {table: n}}, "tables": {nom: {lignes, avertissements}}}
+    Column("detail", Text),  # JSON : {"lignes": {source: {table: n}}, "tables": {nom: {niveau, lignes, avertissements}}}
 )
 # Tables et colonnes choisies par l'utilisateur dans chaque source.
 selection = Table(
@@ -39,4 +39,11 @@ connexion = Table(
     Column("nom", String(60), primary_key=True),
     Column("definition", Text, nullable=False),  # JSON : libellé, connecteur et champs non secrets
     Column("secrets", Text, nullable=False),  # JSON chiffré avec CLE_SECRETS
+)
+# Réglages de l'assistant IA.
+assistant = Table(
+    "assistant", technique,
+    Column("id", Integer, primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : adresse et modèle
+    Column("cle", Text, nullable=False),  # chiffrée avec CLE_SECRETS
 )

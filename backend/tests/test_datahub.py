@@ -82,10 +82,10 @@ def table_simple(**options):
 def test_exemple_ventes(bases, exemple):
     b, m, dwh = bases
     detail = reussie()
-    assert float(valeur(dwh, "SELECT SUM(montant) FROM dw_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
+    assert float(valeur(dwh, "SELECT SUM(montant) FROM silver_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
     assert detail["tables"]["clients"]["lignes"] == 80 + 60 - 30
     assert detail["tables"]["produits"]["lignes"] == 9
-    assert valeur(dwh, "SELECT COUNT(*) FROM dw_produits WHERE categorie IS NULL OR nom = 'ATLAS ILLUSTRÉ'") == 0
+    assert valeur(dwh, "SELECT COUNT(*) FROM silver_produits WHERE categorie IS NULL OR nom = 'ATLAS ILLUSTRÉ'") == 0
     assert all(t["avertissements"] == [] for t in detail["tables"].values())
     assert exemple.post("/api/exemple").status_code == 400
 
@@ -98,7 +98,7 @@ def test_nouveautes_et_mise_a_jour(bases, exemple):
         c.execute(text("UPDATE commandes SET statut = 'annulee', modifie_le = :d WHERE id = 1"), {"d": datetime.now()})
     lues = reussie()["lignes"]
     assert 0 < lues["boutique"]["commandes"] < 50 < total
-    assert float(valeur(dwh, "SELECT SUM(montant) FROM dw_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
+    assert float(valeur(dwh, "SELECT SUM(montant) FROM silver_ventes")) == pytest.approx(attendu(b, m), abs=0.01)
 
 
 def test_suppression_vue_par_la_copie_complete(bases, exemple):
@@ -107,7 +107,7 @@ def test_suppression_vue_par_la_copie_complete(bases, exemple):
     with m.begin() as c:
         c.execute(text("DELETE FROM tickets WHERE id = 1"))
     reussie("complet")
-    assert valeur(dwh, "SELECT COUNT(*) FROM raw_magasin_tickets WHERE id = 1") == 0
+    assert valeur(dwh, "SELECT COUNT(*) FROM bronze_magasin_tickets WHERE id = 1") == 0
 
 
 def test_choix_libre_de_l_utilisateur(bases, api):
@@ -121,12 +121,12 @@ def test_choix_libre_de_l_utilisateur(bases, api):
     assert choisir(api, "boutique", {"nom": "clients", "colonnes": ["ville"]}).status_code == 204
     reussie()
     with dwh.connect() as c:
-        assert list(c.execute(text("SELECT * FROM raw_boutique_clients")).keys()) == ["ville"]
+        assert list(c.execute(text("SELECT * FROM bronze_boutique_clients")).keys()) == ["ville"]
     assert len(api.post("/api/recettes/apercu", json=table_simple()).json()["lignes"]) == 5
     assert api.put("/api/recettes/villes?creation=true", json=table_simple()).status_code == 204
     assert "existe déjà" in api.put("/api/recettes/villes?creation=true", json=table_simple()).json()["detail"]
     assert reussie("construction")["tables"]["villes"]["lignes"] == 5
-    assert valeur(dwh, "SELECT COUNT(*) FROM dw_villes WHERE ville = 'PARIS'") == 1
+    assert valeur(dwh, "SELECT COUNT(*) FROM silver_villes WHERE ville = 'PARIS'") == 1
 
     # Une table utilisée ne peut pas être retirée, puis tout disparaît quand on supprime.
     assert "villes" in choisir(api, "boutique").json()["detail"]
@@ -134,7 +134,7 @@ def test_choix_libre_de_l_utilisateur(bases, api):
     assert choisir(api, "boutique").status_code == 204
     reussie()
     with dwh.connect() as c:
-        assert not {"dw_villes", "raw_boutique_clients"} & set(extraction.inspect(c).get_table_names())
+        assert not {"silver_villes", "bronze_boutique_clients"} & set(extraction.inspect(c).get_table_names())
 
 
 def test_selection_refusee(api):
@@ -153,10 +153,10 @@ def test_masquer_apres_coup_efface_les_valeurs_en_clair(bases, api):
     table = {"nom": "clients", "colonnes": ["id", "email", "modifie_le"], "curseur": "modifie_le"}
     choisir(api, "boutique", table)
     reussie()
-    assert "@" in valeur(dwh, "SELECT MIN(email) FROM raw_boutique_clients")
+    assert "@" in valeur(dwh, "SELECT MIN(email) FROM bronze_boutique_clients")
     choisir(api, "boutique", {**table, "masquer": ["email"]})
     reussie()
-    assert valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_clients WHERE email LIKE '%@%' OR LENGTH(email) <> 64") == 0
+    assert valeur(dwh, "SELECT COUNT(*) FROM bronze_boutique_clients WHERE email LIKE '%@%' OR LENGTH(email) <> 64") == 0
 
 
 def test_recette_refusee(api):
@@ -193,12 +193,12 @@ def test_avertissements(bases, api):
 def test_echec_sans_effet(bases, exemple):
     b, _, dwh = bases
     reussie()
-    avant = valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes")
+    avant = valeur(dwh, "SELECT COUNT(*) FROM silver_ventes"), valeur(dwh, "SELECT COUNT(*) FROM bronze_boutique_commandes")
     demo.ajouter_ventes(b, bases[1], datetime.now(), 1, 8, 12, random.Random(1))
     os.remove(fichiers.RACINE / "data" / "objectifs.csv")
     bilan = sync.synchroniser("complet")
     assert bilan["statut"] == "echouee" and "introuvable" in bilan["message"]
-    assert avant == (valeur(dwh, "SELECT COUNT(*) FROM dw_ventes"), valeur(dwh, "SELECT COUNT(*) FROM raw_boutique_commandes"))
+    assert avant == (valeur(dwh, "SELECT COUNT(*) FROM silver_ventes"), valeur(dwh, "SELECT COUNT(*) FROM bronze_boutique_commandes"))
 
 
 def test_source_en_lecture_seule(bases):

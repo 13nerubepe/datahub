@@ -22,6 +22,7 @@ export class AppMenu {
             items: [
                 { label: 'Sources', icon: 'pi pi-fw pi-sync', routerLink: ['/sources'] },
                 { label: 'Traitement', icon: 'pi pi-fw pi-sliders-h', routerLink: ['/traitement'] },
+                { label: 'Assistant IA', icon: 'pi pi-fw pi-sparkles', routerLink: ['/assistant'] },
                 { label: 'Data warehouse', icon: 'pi pi-fw pi-chart-bar', routerLink: ['/entrepot'] }
             ]
         },

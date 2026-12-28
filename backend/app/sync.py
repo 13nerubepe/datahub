@@ -14,7 +14,7 @@ from .config import RACINE, entrepot
 from .connexions import expliquer, toutes_sources
 from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
 from .modele import journal
-from .EDA import construire, lire_recettes, verifier_recette
+from .EDA import construire, lire_recettes, verifier_toutes
 from .selections import lire_selection
 
 
@@ -47,8 +47,7 @@ def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> di
             with dwh.begin() as connexion:
                 choix = lire_selection(connexion)
                 recettes = lire_recettes(connexion)
-                for recette in recettes:
-                    verifier_recette(recette, choix)
+                verifier_toutes(recettes, choix)
                 if mode != "construction":
                     sources = [s for s in toutes_sources(connexion) if s["nom"] in choix]
                     for source in sources:
@@ -91,5 +90,5 @@ if __name__ == "__main__":
     for source, tables in bilan["detail"]["lignes"].items():
         print("Copié depuis", source, ":", ", ".join(f"{table} {n}" for table, n in tables.items()))
     for nom, table in bilan["detail"]["tables"].items():
-        print("Construit :", nom, f"({table['lignes']} lignes)", *table["avertissements"], sep=" ")
+        print("Construit :", table["niveau"], nom, f"({table['lignes']} lignes)", *table["avertissements"], sep=" ")
     print("Synchronisation réussie.")

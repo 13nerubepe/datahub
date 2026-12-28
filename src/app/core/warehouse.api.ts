@@ -95,9 +95,20 @@ export interface Origin {
     valeurs: Value[];
 }
 
+export type Level = 'silver' | 'gold';
+
+export interface RecipeColumn {
+    nom: string;
+    type: TargetType;
+    /** Gold : calcul fait sur chaque groupe. Sans calcul, la colonne sert à regrouper. */
+    agregat: string | null;
+    periode: string | null;
+}
+
 export interface Recipe {
     nom: string;
-    colonnes: { nom: string; type: TargetType }[];
+    niveau: Level;
+    colonnes: RecipeColumn[];
     cle: string[];
     origines: Origin[];
 }
@@ -114,13 +125,26 @@ export interface Sync {
     mode: SyncMode;
     statut: 'en_cours' | 'reussie' | 'echouee' | 'interrompue';
     message: string | null;
-    detail: { lignes: Record<string, Record<string, number>>; tables: Record<string, { lignes: number; avertissements: string[] }> };
+    detail: { lignes: Record<string, Record<string, number>>; tables: Record<string, { niveau?: Level; lignes: number; avertissements: string[] }> };
 }
 
 export interface BuiltTable {
     nom: string;
+    niveau: Level;
     colonnes: { nom: string; type: TargetType }[];
     lignes: number;
+}
+
+export interface AssistantSettings {
+    adresse: string;
+    modele: string;
+    cle_enregistree: boolean;
+}
+
+export interface Proposal {
+    resume: string;
+    essais: number;
+    tables: { recette: Recipe; explication: string; lignes: Record<string, string | number | null>[]; avertissements: string[] }[];
 }
 
 export interface ChartData {
@@ -148,8 +172,13 @@ export class WarehouseApi {
     recipes = () => this.http.get<Recipe[]>('/api/recettes');
     preview = (recipe: Recipe) => this.http.post<Preview>('/api/recettes/apercu', recipe, this.options);
     saveRecipe = (recipe: Recipe, creation: boolean) => this.http.put(`/api/recettes/${encodeURIComponent(recipe.nom)}`, recipe, { ...this.options, params: { creation } });
+    saveRecipes = (recipes: Recipe[]) => this.http.put('/api/recettes', recipes, this.options);
     deleteRecipe = (nom: string) => this.http.delete(`/api/recettes/${nom}`, this.options);
     loadExample = () => this.http.post('/api/exemple', null, this.options);
+
+    assistant = () => this.http.get<AssistantSettings | null>('/api/assistant');
+    saveAssistant = (settings: { adresse: string; modele: string; cle: string | null }) => this.http.put('/api/assistant', settings, this.options);
+    propose = (objectif: string, exemples: boolean) => this.http.post<Proposal>('/api/assistant/propositions', { objectif, exemples }, this.options);
 
     syncs = () => this.http.get<Sync[]>('/api/syncs');
     start = (mode: SyncMode) => this.http.post('/api/syncs', null, { ...this.options, params: { mode } });

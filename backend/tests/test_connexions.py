@@ -58,8 +58,8 @@ def verifier_fichiers(api, dwh, saisie):
         "origines": [{"table": table, "valeurs": [{"colonne": f"{table}/Produit"}, {"colonne": f"{table}/Prix (€) %"}]}],
     }
     assert api.put("/api/recettes/prix", json=recette).status_code == 204
-    assert reussie("construction")["tables"]["prix"] == {"lignes": 2, "avertissements": []}
-    assert float(valeur(dwh, "SELECT SUM(prix) FROM dw_prix")) == pytest.approx(51.9)
+    assert reussie("construction")["tables"]["prix"] == {"niveau": "silver", "lignes": 2, "avertissements": []}
+    assert float(valeur(dwh, "SELECT SUM(prix) FROM silver_prix")) == pytest.approx(51.9)
     # Retrait : refusé tant qu'une table s'en sert, puis tout est effacé.
     assert "prix" in api.delete(f"/api/connexions/{nom}").json()["detail"]
     api.delete("/api/recettes/prix")
@@ -158,7 +158,7 @@ def test_vrai_serveur(bases, api, connecteur):
     nom = api.post("/api/connexions", json=saisie).json()["nom"]
     assert choisir(api, nom, {"nom": "stocks", "colonnes": ["id", "nom", "quantite", "prix"], "curseur": "id"}).status_code == 204
     assert reussie()["lignes"][nom] == {"stocks": 2}
-    assert valeur(bases[2], f"SELECT nom FROM raw_{nom}_stocks WHERE id = 1") == "Été"
+    assert valeur(bases[2], f"SELECT nom FROM bronze_{nom}_stocks WHERE id = 1") == "Été"
     source = connexions.en_source("x", "x", connecteur, champs)
     lecteur = connexions.lister_tables.__globals__["ouvrir_base"](source)
     with pytest.raises(Exception), lecteur.begin() as c:

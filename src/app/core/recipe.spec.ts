@@ -1,8 +1,9 @@
-import { addColumn, cleanOrigin, emptyValue, removeColumn, toIdentifier } from './recipe';
+import { addColumn, cleanOrigin, describeOrigin, describeValue, emptyValue, removeColumn, toIdentifier } from './recipe';
 import { Recipe } from './warehouse.api';
 
 const recipe = (): Recipe => ({
     nom: 'ventes',
+    niveau: 'silver',
     colonnes: [],
     cle: [],
     origines: [
@@ -45,5 +46,14 @@ describe('recipe', () => {
         expect(r.origines[0].jointures).toEqual([]);
         expect(r.origines[0].filtres).toEqual([]);
         expect(r.origines[0].valeurs[0].colonne).toBeNull();
+    });
+
+    it('décrit les règles en clair', () => {
+        const column = { nom: 'montant', type: 'nombre' as const, agregat: null, periode: null };
+        const value = { ...emptyValue('a/lignes/quantite'), calcul: '*', par: 'a/lignes/prix' };
+        expect(describeValue(column, value)).toBe('lignes.quantite × lignes.prix');
+        expect(describeValue({ ...column, agregat: 'somme' }, emptyValue('silver/ventes/montant'))).toBe('somme de ventes.montant');
+        expect(describeValue({ ...column, agregat: 'nombre' }, emptyValue())).toBe('nombre de lignes');
+        expect(describeOrigin(recipe().origines[0])).toEqual(['Part de lignes', 'Relie commandes quand lignes.cmd = commandes.id', 'Relie clients quand commandes.client = clients.id', 'Garde si clients.ville est rempli']);
     });
 });

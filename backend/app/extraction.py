@@ -1,4 +1,4 @@
-"""Lecture des sources et copie vers la zone brute de l'entrepôt (tables raw_<source>_<table>)."""
+"""Lecture des sources et copie vers le niveau Bronze de l'entrepôt (tables bronze_<source>_<table>)."""
 
 import hashlib
 import hmac
@@ -51,7 +51,7 @@ def type_entrepot(type_source):
 
 
 def nom_brut(source: str, table: str) -> str:
-    nom = f"raw_{source}_{table}"
+    nom = f"bronze_{source}_{table}"
     # PostgreSQL limite les noms à 63 caractères, et un nom de fichier peut contenir n'importe quoi.
     if len(nom) <= 60 and re.fullmatch(r"\w+", nom, flags=re.ASCII):
         return nom

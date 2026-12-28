@@ -125,7 +125,7 @@ def sources_fixes(chemin: Path = RACINE / "sources.yml") -> list[dict]:
     """Sources déclarées dans sources.yml. Celles que l'utilisateur ajoute sont dans connexions.py."""
     sources = yaml.safe_load(chemin.read_text(encoding="utf-8")) or []
     for source in sources:
-        if not NOM_VALIDE.fullmatch(source["nom"]):
+        if not NOM_VALIDE.fullmatch(source["nom"]) or source["nom"] in ("silver", "gold"):
             raise ConfigError(f"Nom de source invalide : {source['nom']} (minuscules, chiffres et _ seulement).")
         if source["type"] not in ("base", "csv"):
             raise ConfigError(f"Type inconnu pour la source {source['nom']} : {source['type']}.")

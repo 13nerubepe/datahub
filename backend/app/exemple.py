@@ -72,4 +72,32 @@ RECETTES = [
             },
         ],
     ),
+    Recette(
+        nom="ventes_par_mois",
+        niveau="gold",
+        colonnes=[
+            {"nom": "mois", "type": "date", "periode": "mois"}, {"nom": "canal", "type": "texte"}, {"nom": "ventes", "type": "nombre", "agregat": "nombre"},
+            {"nom": "clients", "type": "nombre", "agregat": "distinct"}, {"nom": "montant", "type": "nombre", "agregat": "somme"},
+        ],
+        origines=[{
+            "table": "silver/ventes",
+            "valeurs": [{"colonne": "silver/ventes/jour"}, {"colonne": "silver/ventes/canal"}, {}, {"colonne": "silver/ventes/client"}, {"colonne": "silver/ventes/montant"}],
+        }],
+    ),
+    Recette(
+        nom="ventes_par_produit",
+        niveau="gold",
+        colonnes=[
+            {"nom": "categorie", "type": "texte"}, {"nom": "produit", "type": "texte"},
+            {"nom": "quantite", "type": "nombre", "agregat": "somme"}, {"nom": "montant", "type": "nombre", "agregat": "somme"},
+        ],
+        origines=[{
+            "table": "silver/ventes",
+            "jointures": [{"table": "silver/produits", "gauche": "silver/ventes/reference", "droite": "reference"}],
+            "valeurs": [
+                {"colonne": "silver/produits/categorie"}, {"colonne": "silver/produits/nom"},
+                {"colonne": "silver/ventes/quantite"}, {"colonne": "silver/ventes/montant"},
+            ],
+        }],
+    ),
 ]

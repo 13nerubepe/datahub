@@ -20,7 +20,7 @@ const COLORS = ['#0d9488', '#f59e0b', '#6366f1', '#ec4899', '#94a3b8'];
             <h1 class="text-2xl font-semibold m-0">Data warehouse</h1>
             @if (current(); as t) {
                 <div class="flex flex-wrap gap-2">
-                    <p-select [options]="tables()" optionLabel="nom" optionValue="nom" [ngModel]="t.nom" (ngModelChange)="open($event)" ariaLabel="Table" styleClass="w-52" />
+                    <p-select [options]="choices()" optionLabel="label" optionValue="value" [ngModel]="t.nom" (ngModelChange)="open($event)" ariaLabel="Table" styleClass="w-72 max-w-full" />
                     <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', t.nom]">Modifier</a>
                 </div>
             }
@@ -101,6 +101,7 @@ export class Warehouse {
     rows = signal<Record<string, string | number | null>[]>([]);
 
     current = computed(() => this.tables().find((t) => t.nom === this.table()) ?? this.tables().find((t) => t.colonnes.some((c) => c.type === 'nombre')) ?? this.tables()[0]);
+    choices = computed(() => this.tables().map((t) => ({ value: t.nom, label: `${t.niveau === 'gold' ? 'Gold' : 'Silver'} › ${t.nom}` })));
     columns = computed(() => this.current()?.colonnes.map((c) => c.nom) ?? []);
     measures = computed(() => [{ label: 'le nombre de lignes', value: null as string | null }, ...(this.current()?.colonnes ?? []).filter((c) => c.type === 'nombre').map((c) => ({ label: `la somme de ${c.nom}`, value: c.nom }))]);
     splits = computed(() => [

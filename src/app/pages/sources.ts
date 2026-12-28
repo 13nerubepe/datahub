@@ -45,7 +45,7 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
                 <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
             </div>
         </div>
-        <p class="text-muted-color mb-6">Cochez les tables à copier, puis choisissez leurs colonnes. Les sources sont seulement lues, jamais modifiées.</p>
+        <p class="text-muted-color mb-6">Cochez les tables à copier, puis choisissez leurs colonnes. Ces copies forment le niveau Bronze. Les sources ne sont jamais modifiées.</p>
 
         @if (error()) {
             <p-message severity="error" styleClass="mb-6">{{ error() }}</p-message>

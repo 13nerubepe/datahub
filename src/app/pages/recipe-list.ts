@@ -6,7 +6,7 @@ import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TagModule } from 'primeng/tag';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, Recipe, WarehouseApi } from '@/app/core/warehouse.api';
+import { apiError, Level, Recipe, WarehouseApi } from '@/app/core/warehouse.api';
 
 @Component({
     imports: [RouterLink, ButtonModule, MessageModule, TagModule],
@@ -14,42 +14,48 @@ import { apiError, Recipe, WarehouseApi } from '@/app/core/warehouse.api';
         <div class="flex flex-wrap items-center justify-between gap-4 mb-2">
             <h1 class="text-2xl font-semibold m-0">Traitement</h1>
             @if (copied()) {
-                <a pButton routerLink="/traitement/nouvelle-table"><i class="pi pi-plus"></i> Nouvelle table</a>
+                <a pButton severity="secondary" [outlined]="true" routerLink="/assistant"><i class="pi pi-sparkles"></i> Demander à l'IA</a>
             }
         </div>
-        <p class="text-muted-color mb-6">Créez les tables de votre data warehouse à partir des données copiées.</p>
+        <p class="text-muted-color mb-6">Les copies de la page Sources forment le niveau Bronze. Nettoyez-les en Silver, puis résumez-les en Gold.</p>
 
         @if (error()) {
             <p-message severity="error">{{ error() }}</p-message>
         } @else if (!loaded()) {
             <p class="text-muted-color">Chargement…</p>
-        } @else {
-            @for (r of recipes(); track r.nom) {
-                <div class="card flex flex-wrap items-start justify-between gap-4">
-                    <div class="min-w-0">
-                        <a [routerLink]="['/traitement', r.nom]" class="text-xl font-semibold text-primary hover:underline">{{ r.nom }}</a>
-                        <p class="text-muted-color mt-1 mb-3">Depuis {{ origins(r) }}</p>
-                        <div class="flex flex-wrap gap-2">
-                            @for (c of r.colonnes; track c.nom) {
-                                <p-tag severity="secondary" [value]="c.nom" />
-                            }
-                        </div>
-                    </div>
-                    <div class="flex gap-2">
-                        <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', r.nom]">Modifier</a>
-                        <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Supprimer ' + r.nom" (onClick)="remove(r)" />
-                    </div>
+        } @else if (!copied()) {
+            <div class="card">
+                <p class="mb-6">Commencez par choisir les tables à copier. Vous pouvez aussi charger un exemple complet de ventes, puis le modifier.</p>
+                <div class="flex flex-wrap gap-2">
+                    <a pButton routerLink="/sources">Choisir les tables</a>
+                    <p-button label="Charger l'exemple" severity="secondary" [outlined]="true" [loading]="sync.running()" (onClick)="example()" />
                 </div>
-            } @empty {
+            </div>
+        } @else {
+            @for (level of levels; track level.id) {
                 <div class="card">
-                    @if (copied()) {
-                        <p class="m-0">Vos données sont copiées. Créez une première table pour les nettoyer et les réunir.</p>
-                    } @else {
-                        <p class="mb-6">Commencez par choisir les tables à copier. Vous pouvez aussi charger un exemple complet de ventes, puis le modifier.</p>
-                        <div class="flex flex-wrap gap-2">
-                            <a pButton routerLink="/sources">Choisir les tables</a>
-                            <p-button label="Charger l'exemple" severity="secondary" [outlined]="true" [loading]="sync.running()" (onClick)="example()" />
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <h2 class="text-xl font-semibold m-0">{{ level.label }}</h2>
+                        @if (level.id === 'silver' || byLevel('silver').length) {
+                            <a pButton size="small" routerLink="/traitement/nouvelle-table" [queryParams]="{ niveau: level.id }"><i class="pi pi-plus"></i> Nouvelle table {{ level.label }}</a>
+                        }
+                    </div>
+                    <p class="text-muted-color mt-1 mb-4">{{ level.help }}</p>
+                    @for (r of byLevel(level.id); track r.nom) {
+                        <div class="flex items-start justify-between gap-4 py-4 border-t border-surface">
+                            <div class="min-w-0">
+                                <a [routerLink]="['/traitement', r.nom]" class="font-semibold text-primary hover:underline">{{ r.nom }}</a>
+                                <p class="text-sm text-muted-color mt-1 mb-2">Depuis {{ origins(r) }}</p>
+                                <div class="flex flex-wrap gap-2">
+                                    @for (c of r.colonnes; track c.nom) {
+                                        <p-tag severity="secondary" [value]="c.nom" />
+                                    }
+                                </div>
+                            </div>
+                            <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Supprimer ' + r.nom" (onClick)="remove(r)" />
                         </div>
+                    } @empty {
+                        <p class="text-muted-color m-0">{{ level.id === 'silver' || byLevel('silver').length ? 'Aucune table pour le moment.' : 'Créez d’abord une table Silver.' }}</p>
                     }
                 </div>
             }
@@ -61,6 +67,11 @@ export class RecipeList {
     private confirm = inject(ConfirmationService);
     private messages = inject(MessageService);
     sync = inject(SyncService);
+
+    levels: { id: Level; label: string; help: string }[] = [
+        { id: 'silver', label: 'Silver', help: 'Données nettoyées, au même format et réunies entre les sources.' },
+        { id: 'gold', label: 'Gold', help: 'Résumés prêts à analyser : sommes, moyennes et nombres par mois, produit, client…' }
+    ];
 
     recipes = signal<Recipe[]>([]);
     copied = signal(false);
@@ -82,7 +93,8 @@ export class RecipeList {
         }
     }
 
-    origins = (r: Recipe) => [...new Set(r.origines.flatMap((o) => [o.table, ...o.jointures.map((j) => j.table)]))].map((t) => t.replace('/', ' › ')).join(', ');
+    byLevel = (level: Level) => this.recipes().filter((r) => r.niveau === level);
+    origins = (r: Recipe) => [...new Set(r.origines.flatMap((o) => [o.table, ...o.jointures.map((j) => j.table)]))].map((t) => t.replace('silver/', '').replace('/', ' › ')).join(', ');
 
     async example() {
         try {

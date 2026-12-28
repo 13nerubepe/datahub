@@ -215,7 +215,7 @@ def preparer(saisie: Saisie, nom: str | None, dwh: Connection) -> tuple[str, dic
         if nom not in connexions:
             raise ConfigError("Cette source n'existe pas ou se règle dans le fichier sources.yml.")
         return nom, _nettoyer(saisie, connexions[nom])
-    pris = {s["nom"] for s in sources_fixes()} | set(connexions)
+    pris = {"silver", "gold", *(s["nom"] for s in sources_fixes()), *connexions}
     sans_accents = unicodedata.normalize("NFKD", saisie.libelle).encode("ascii", "ignore").decode().lower()
     base = re.sub(r"[^a-z0-9]+", "_", sans_accents).strip("_")[:25].strip("_")
     base = base if re.match(r"[a-z]", base) else f"source_{base}".strip("_")

@@ -14,6 +14,7 @@ export const appRoutes: Routes = [
             { path: 'sources', title: 'Sources', loadComponent: () => import('./app/pages/sources').then((m) => m.Sources) },
             { path: 'sources/ajouter', title: 'Ajouter une source', loadComponent: () => import('./app/pages/connection-editor').then((m) => m.ConnectionEditor) },
             { path: 'sources/modifier/:nom', title: 'Modifier la source', loadComponent: () => import('./app/pages/connection-editor').then((m) => m.ConnectionEditor) },
+            { path: 'assistant', title: 'Assistant IA', loadComponent: () => import('./app/pages/assistant').then((m) => m.Assistant) },
             { path: 'traitement', title: 'Traitement', loadComponent: () => import('./app/pages/recipe-list').then((m) => m.RecipeList) },
             { path: 'traitement/nouvelle-table', title: 'Nouvelle table', loadComponent: () => import('./app/pages/recipe-editor').then((m) => m.RecipeEditor) },
             { path: 'traitement/:nom', title: 'Traitement', loadComponent: () => import('./app/pages/recipe-editor').then((m) => m.RecipeEditor) },

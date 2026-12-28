@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import exploration
+from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .config import ConfigError, entrepot, message_sur
 from .connexions import (
     CONNECTEURS, Saisie, en_source, enregistrer_connexion, essayer, lire_connexions, preparer, secrets_de, structure, supprimer_connexion, toutes_sources,
@@ -22,7 +23,7 @@ from .connexions import (
 from .exemple import RECETTES, SELECTION
 from .extraction import nom_brut, supprimer_copies_inutiles
 from .modele import journal
-from .EDA import Recette, apercu, enregistrer_recette, lire_recettes, supprimer_recette, verifier_recette
+from .EDA import Recette, apercu, enregistrer_recette, essai_a_blanc, lire_recettes, supprimer_recette, verifier_toutes
 from .selections import TableChoisie, enregistrer_selection, lire_selection, verifier_selection
 from .sync import DejaEnCours, prendre_verrou, synchroniser
 
@@ -122,8 +123,7 @@ def choisir_tables(nom: str, tables: list[TableChoisie]):
     with ecriture() as dwh:
         enregistrer_selection(nom, tables, dwh)
         choix = lire_selection(dwh)
-        for recette in lire_recettes(dwh):
-            verifier_recette(recette, choix)
+        verifier_toutes(lire_recettes(dwh), choix)
 
 
 @app.get("/api/connecteurs")
@@ -181,8 +181,7 @@ def retirer_connexion(nom: str):
         supprimer_connexion(nom, dwh)
         enregistrer_selection(nom, [], dwh)
         choix = lire_selection(dwh)
-        for recette in lire_recettes(dwh):
-            verifier_recette(recette, choix)
+        verifier_toutes(lire_recettes(dwh), choix)
         supprimer_copies_inutiles({nom_brut(s, t) for s, tables in choix.items() for t in tables}, dwh)
 
 
@@ -192,11 +191,25 @@ def recettes():
         return lire_recettes(dwh)
 
 
+def _ajouter_recettes(nouvelles: list[Recette], dwh) -> None:
+    for recette in nouvelles:
+        enregistrer_recette(recette, dwh)
+    verifier_toutes(lire_recettes(dwh), lire_selection(dwh))
+
+
 @app.post("/api/recettes/apercu")
 def voir_apercu(recette: Recette):
     with lecture() as dwh:
-        verifier_recette(recette, lire_selection(dwh))
+        autres = [r for r in lire_recettes(dwh) if r.niveau == "silver" and r.nom != recette.nom]
+        verifier_toutes([*(autres if recette.niveau == "gold" else []), recette], lire_selection(dwh))
         return apercu(recette, dwh)
+
+
+@app.put("/api/recettes", status_code=204)
+def enregistrer_lot(recettes: list[Recette]):
+    """Enregistre ensemble plusieurs tables, par exemple une proposition validée de l'assistant."""
+    with ecriture() as dwh:
+        _ajouter_recettes(recettes, dwh)
 
 
 @app.put("/api/recettes/{nom}", status_code=204)
@@ -206,14 +219,53 @@ def enregistrer(nom: str, recette: Recette, creation: bool = False):
     with ecriture() as dwh:
         if creation and any(r.nom == nom for r in lire_recettes(dwh)):
             raise ConfigError(f"Une table nommée {nom} existe déjà.")
-        verifier_recette(recette, lire_selection(dwh))
-        enregistrer_recette(recette, dwh)
+        _ajouter_recettes([recette], dwh)
 
 
 @app.delete("/api/recettes/{nom}", status_code=204)
 def supprimer(nom: str):
     with ecriture() as dwh:
         supprimer_recette(nom, dwh)
+        verifier_toutes(lire_recettes(dwh), lire_selection(dwh))
+
+
+@app.get("/api/assistant")
+def voir_assistant():
+    with lecture() as dwh:
+        reglages = lire_reglages(dwh)
+    return {"adresse": reglages.adresse, "modele": reglages.modele, "cle_enregistree": bool(reglages.cle)} if reglages else None
+
+
+@app.put("/api/assistant", status_code=204)
+def regler_assistant(reglages: Reglages):
+    with ecriture() as dwh:
+        enregistrer_reglages(reglages, dwh)
+
+
+@app.post("/api/assistant/propositions")
+def demander_propositions(demande: Demande):
+    """L'IA propose, DataHub vérifie. Rien n'est enregistré : c'est l'utilisateur qui valide ensuite."""
+    with lecture() as dwh:
+        reglages, contexte = lire_reglages(dwh), preparer_contexte(demande, dwh)
+    if reglages is None:
+        raise ConfigError("Réglez d'abord l'assistant : adresse et modèle.")
+
+    def verifier(nouvelles: list[Recette]) -> dict[str, dict]:
+        verrou = prendre_verrou()
+        try:
+            with entrepot().connect() as dwh, dwh.begin() as transaction:
+                noms = {r.nom for r in nouvelles}
+                ensemble = [*(r for r in lire_recettes(dwh) if r.nom not in noms), *nouvelles]
+                verifier_toutes(ensemble, lire_selection(dwh))
+                utiles = {o.table for r in nouvelles for o in r.origines} | {j.table for r in nouvelles for o in r.origines for j in o.jointures}
+                try:
+                    return essai_a_blanc([r for r in ensemble if r.nom in noms or f"silver/{r.nom}" in utiles and r.niveau == "silver"], dwh)
+                finally:
+                    transaction.rollback()
+        finally:
+            verrou.release()
+
+    return proposer(demande, contexte, reglages, verifier)
 
 
 @app.post("/api/exemple", status_code=204)
