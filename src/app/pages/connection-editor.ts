@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, OnInit, signal } from '@angular/core';
+import { Component, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -7,14 +7,16 @@ import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
+import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
 import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '@/app/core/warehouse.api';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, MessageModule],
+    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, MessageModule, SelectModule, TextareaModule],
     template: `
         <a routerLink="/sources" class="text-sm text-primary hover:underline">Toutes les sources</a>
         <h1 class="text-2xl font-semibold mt-2 mb-2">{{ nom() ? 'Modifier la source' : 'Ajouter une source' }}</h1>
-        <p class="text-muted-color mb-6">Indiquez où se trouvent vos données, sur cet ordinateur ou dans le cloud. DataHub les lit sans les modifier.</p>
+        <p class="text-muted-color mb-6">Indiquez où se trouvent vos données : sur cet ordinateur, dans le cloud ou sur un portail web. Vous pouvez ajouter autant de sources que nécessaire.</p>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>
@@ -46,13 +48,24 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
                         <label for="label">Nom affiché</label>
                         <input pInputText id="label" name="label" maxlength="60" placeholder="Par exemple Base des ventes" [(ngModel)]="label" (ngModelChange)="changed()" />
                     </div>
-                    @for (f of c.champs; track f.nom) {
+                    @for (f of visible(c); track f.nom) {
                         @if (f.type === 'booleen') {
                             <div class="flex items-start gap-3 md:col-span-2">
                                 <p-checkbox [binary]="true" [inputId]="f.nom" [name]="f.nom" [(ngModel)]="values[f.nom]" (ngModelChange)="changed()" />
                                 <label [for]="f.nom"
                                     >{{ f.libelle }}<span class="block text-sm text-muted-color">{{ f.aide }}</span></label
                                 >
+                            </div>
+                        } @else if (f.type === 'multiligne') {
+                            <div class="flex flex-col gap-2 md:col-span-2">
+                                <label [for]="f.nom">{{ f.libelle }}</label>
+                                <textarea pTextarea rows="4" spellcheck="false" placeholder="https://" [id]="f.nom" [name]="f.nom" [(ngModel)]="values[f.nom]" (ngModelChange)="changed()"></textarea>
+                                <span class="text-sm text-muted-color">{{ f.aide }}</span>
+                            </div>
+                        } @else if (f.type === 'choix') {
+                            <div class="flex flex-col gap-2">
+                                <label [for]="f.nom">{{ f.libelle }}</label>
+                                <p-select [inputId]="f.nom" [name]="f.nom" [options]="f.options ?? []" optionLabel="libelle" optionValue="valeur" [(ngModel)]="values[f.nom]" (ngModelChange)="changed()" />
                             </div>
                         } @else {
                             <div class="flex flex-col gap-2">
@@ -76,6 +89,9 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
                     }
                 </div>
 
+                @for (note of notes(); track note) {
+                    <p-message severity="warn" styleClass="mt-6">{{ note }}</p-message>
+                }
                 @if (error()) {
                     <p-message severity="error" styleClass="mt-6">{{ error() }}</p-message>
                 } @else if (found(); as tables) {
@@ -91,7 +107,7 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
                         <p-button type="button" label="Retirer la source" severity="danger" [text]="true" (onClick)="remove()" />
                     }
                 </div>
-                @if (hasSecret()) {
+                @if (hasSecret(c)) {
                     <p class="text-sm text-muted-color mt-4 mb-0">Le mot de passe est chiffré sur cet ordinateur et n'est jamais réaffiché.</p>
                 }
             </form>
@@ -116,9 +132,13 @@ export class ConnectionEditor implements OnInit {
     loadError = signal('');
     error = signal('');
     found = signal<string[] | null>(null);
+    notes = signal<string[]>([]);
     testing = signal(false);
     saving = signal(false);
-    hasSecret = computed(() => this.connector()?.champs.some((f) => f.type === 'secret') ?? false);
+
+    /** Certains champs dépendent du type d'accès choisi. */
+    visible = (c: Connector) => c.champs.filter((f) => !f.si || f.si.includes(String(this.values['authentification'])));
+    hasSecret = (c: Connector) => this.visible(c).some((f) => f.type === 'secret');
 
     async ngOnInit() {
         try {
@@ -145,6 +165,7 @@ export class ConnectionEditor implements OnInit {
     changed() {
         this.error.set('');
         this.found.set(null);
+        this.notes.set([]);
     }
 
     private input(): ConnectionInput {
@@ -155,7 +176,9 @@ export class ConnectionEditor implements OnInit {
         this.changed();
         this.testing.set(true);
         try {
-            this.found.set((await firstValueFrom(this.api.testConnection(this.input(), this.nom()))).tables);
+            const { tables, remarques } = await firstValueFrom(this.api.testConnection(this.input(), this.nom()));
+            this.found.set(tables);
+            this.notes.set(remarques);
         } catch (e) {
             this.error.set(apiError(e));
         } finally {

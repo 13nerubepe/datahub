@@ -1,4 +1,4 @@
-"""Lecture de fichiers CSV, Excel et Parquet, dans un dossier du PC ou dans un stockage S3.
+"""Lecture de fichiers CSV, Excel, Parquet et JSON : dossier du PC, stockage S3 ou portail web.
 
 Chaque fichier (ou chaque feuille d'un classeur Excel) devient une table.
 """
@@ -18,9 +18,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from botocore.config import Config
 
+from . import web
 from .config import DELAI, RACINE, ConfigError
 
-EXTENSIONS = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet")
+EXTENSIONS = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet", ".json")
 MAX_FICHIERS = 100
 MAX_TAILLE = 200 * 1024 * 1024
 DEBUT = 1024 * 1024  # suffisant pour lire les en-têtes d'un CSV
@@ -141,8 +142,26 @@ def _type_parquet(t: pa.DataType) -> str:
     return "date" if pa.types.is_date(t) or pa.types.is_timestamp(t) else "texte"
 
 
-def _structure(fichier: Fichier, source: dict) -> list[tuple[str, list[tuple[str, str]]]]:
-    extension = _extension(fichier, source)
+def _lire_json(lignes: list[dict]) -> tuple[list[str], list[list], list[str]]:
+    """En-têtes, lignes et types. Toutes les lignes sont parcourues, car elles n'ont pas toujours les mêmes champs."""
+    cles = list(dict.fromkeys(cle for ligne in lignes for cle in ligne))
+    types = []
+    for cle in cles:
+        valeurs = [ligne[cle] for ligne in lignes if ligne.get(cle) is not None]
+        booleens = [isinstance(v, bool) for v in valeurs]
+        types.append(
+            "oui/non" if valeurs and all(booleens) else "nombre" if valeurs and not any(booleens) and all(isinstance(v, (int, float)) for v in valeurs) else "texte"
+        )
+    return nommer(cles), [[ligne.get(cle) for cle in cles] for ligne in lignes], types
+
+
+def _structure(fichier: Fichier, source: dict, extension: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    if extension == ".json":
+        lignes = web.trouver_lignes(web.decoder(_tout_lire(fichier), fichier.nom), source.get("emplacement"), fichier.nom)
+        if not lignes:
+            raise ConfigError(f"{fichier.nom} ne contient aucune ligne.")
+        entetes, _, types = _lire_json(lignes)
+        return [(fichier.nom, list(zip(entetes, types)))]
     if extension == ".parquet":
         schema = pq.read_schema(io.BytesIO(_tout_lire(fichier)))
         return [(fichier.nom, list(zip(nommer(schema.names), map(_type_parquet, schema.types))))]
@@ -154,12 +173,34 @@ def _structure(fichier: Fichier, source: dict) -> list[tuple[str, list[tuple[str
     return [(fichier.nom, [(c, "texte") for c in entetes])]
 
 
-def lister(source: dict) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
-    trouves, remarques = _chercher(source)
+def _format_web(source: dict, nom: str, adresse: str, entetes_seuls: bool) -> tuple[Fichier, str]:
+    contenu, extension, _ = web.Portail(source).telecharger(adresse, nom, MAX_TAILLE, DEBUT if entetes_seuls else None)
+    coupe = entetes_seuls and extension == ".csv" and len(contenu) > DEBUT
+    return Fichier(nom, DEBUT + 1 if coupe else len(contenu), lambda limite: contenu if limite is None else contenu[:limite]), extension
 
-    def essayer(fichier: Fichier):
+
+def _structure_web(source: dict, nom: str, adresse: str):
+    fichier, extension = _format_web(source, nom, adresse, entetes_seuls=True)
+    return _structure(fichier, source, extension)
+
+
+def lister(source: dict) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[str]]:
+    if source["type"] == "web":
+        trouves, remarques = web.lire_adresses(source["adresses"]), []
+    else:
+        trouves, remarques = _chercher(source)
+
+    def essayer(fichier):
+        if isinstance(fichier, tuple):
+            nom, adresse = fichier
+            try:
+                return _structure_web(source, nom, adresse), None
+            except ConfigError as erreur:
+                return [], str(erreur)
+            except Exception as erreur:
+                return [], f"{nom} : contenu illisible ({type(erreur).__name__})."
         try:
-            return _structure(fichier, source), None
+            return _structure(fichier, source, _extension(fichier, source)), None
         except ConfigError as erreur:
             return [], f"Fichier ignoré. {erreur}"
         except Exception as erreur:  # un fichier abîmé ne doit pas cacher les autres
@@ -176,21 +217,38 @@ def lister(source: dict) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[
 
 def ouvrir(source: dict, table: str) -> tuple[list[str], Iterable]:
     """En-têtes et lignes d'une table. Le fichier est relu en entier à chaque copie."""
-    for fichier in _chercher(source)[0]:
-        extension = _extension(fichier, source)
-        if extension in (".xlsx", ".xlsm") and table.startswith(f"{fichier.nom} : "):
-            classeur = openpyxl.load_workbook(io.BytesIO(_tout_lire(fichier)), read_only=True, data_only=True)
-            feuille = table.removeprefix(f"{fichier.nom} : ")
-            if feuille in classeur.sheetnames:
-                return _lire_feuille(classeur, feuille)
-        elif fichier.nom == table:
-            contenu = _tout_lire(fichier)
-            if extension == ".parquet":
-                parquet = pq.ParquetFile(io.BytesIO(contenu))
-                lignes = (ligne for lot in parquet.iter_batches(1000) for ligne in zip(*(c.to_pylist() for c in lot.columns)))
-                return nommer(parquet.schema_arrow.names), lignes
-            return _lire_csv(contenu, fichier.nom)
+    if source["type"] == "web":
+        for nom, adresse in web.lire_adresses(source["adresses"]):
+            if table == nom or table.startswith(f"{nom} : "):
+                fichier, extension = _format_web(source, nom, adresse, entetes_seuls=False)
+                if extension == ".json":
+                    # Relit la première page, puis suit les suivantes.
+                    return _lire_json(list(web.Portail(source).objets(adresse, nom, source.get("emplacement"), MAX_TAILLE)))[:2]
+                if resultat := _contenu(fichier, extension, table, source):
+                    return resultat
+    else:
+        for fichier in _chercher(source)[0]:
+            if table == fichier.nom or table.startswith(f"{fichier.nom} : "):
+                if resultat := _contenu(fichier, _extension(fichier, source), table, source):
+                    return resultat
     raise ConfigError(f"{table} est introuvable dans la source.")
+
+
+def _contenu(fichier: Fichier, extension: str, table: str, source: dict) -> tuple[list[str], Iterable] | None:
+    if extension in (".xlsx", ".xlsm"):
+        classeur = openpyxl.load_workbook(io.BytesIO(_tout_lire(fichier)), read_only=True, data_only=True)
+        feuille = table.removeprefix(f"{fichier.nom} : ")
+        return _lire_feuille(classeur, feuille) if feuille in classeur.sheetnames else None
+    if table != fichier.nom:
+        return None
+    contenu = _tout_lire(fichier)
+    if extension == ".parquet":
+        parquet = pq.ParquetFile(io.BytesIO(contenu))
+        lignes = (ligne for lot in parquet.iter_batches(1000) for ligne in zip(*(c.to_pylist() for c in lot.columns)))
+        return nommer(parquet.schema_arrow.names), lignes
+    if extension == ".json":
+        return _lire_json(web.trouver_lignes(web.decoder(contenu, fichier.nom), source.get("emplacement"), fichier.nom))[:2]
+    return _lire_csv(contenu, fichier.nom)
 
 
 def en_texte(valeur) -> str | None:

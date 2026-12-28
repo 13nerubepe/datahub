@@ -11,13 +11,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, delete, insert, select
 from sqlalchemy.engine import URL
 
+from . import web
 from .config import ConfigError, coffre, message_sur, sources_fixes
 from .extraction import lister_tables
 from .modele import connexion
 
 
-def _champ(nom, libelle, type="texte", obligatoire=True, defaut=None, aide=None) -> dict:
-    return {"nom": nom, "libelle": libelle, "type": type, "obligatoire": obligatoire, "defaut": defaut, "aide": aide}
+def _champ(nom, libelle, type="texte", obligatoire=True, defaut=None, aide=None, options=None, si=None) -> dict:
+    """options : choix possibles. si : le champ n'apparaît que pour ces valeurs d'authentification."""
+    return {"nom": nom, "libelle": libelle, "type": type, "obligatoire": obligatoire, "defaut": defaut, "aide": aide, "options": options, "si": si}
 
 
 def _serveur(port: int, aide_schema: str | None) -> list[dict]:
@@ -38,7 +40,7 @@ CONNECTEURS = [
     {"type": "mysql", "libelle": "MySQL ou MariaDB", "aide": "Sur votre PC, un serveur, AWS RDS ou Aurora", "champs": _serveur(3306, None)},
     {"type": "sqlserver", "libelle": "SQL Server", "aide": "Sur votre PC, un serveur, Azure SQL ou AWS RDS", "champs": _serveur(1433, "Vide : schéma par défaut du compte, souvent dbo")},
     {
-        "type": "s3", "libelle": "AWS S3", "aide": "Fichiers CSV, Excel et Parquet, aussi pour un stockage compatible S3",
+        "type": "s3", "libelle": "AWS S3", "aide": "Fichiers CSV, Excel, Parquet et JSON, aussi pour un stockage compatible S3",
         "champs": [
             _champ("bucket", "Nom du bucket"),
             _champ("region", "Région", defaut="eu-west-3"),
@@ -49,7 +51,27 @@ CONNECTEURS = [
         ],
     },
     {
-        "type": "dossier", "libelle": "Dossier de fichiers", "aide": "Fichiers CSV, Excel et Parquet de cet ordinateur",
+        "type": "web", "libelle": "Portail web ou API", "aide": "Un ou plusieurs liens vers des fichiers ou des API, publics ou protégés par une clé",
+        "champs": [
+            _champ(
+                "adresses", "Adresses, une par ligne", "multiligne",
+                aide="Lien de téléchargement (CSV, Excel, Parquet, JSON), adresse d'API ou lien Google Sheets partagé. Pour choisir le nom : ventes = https://…",
+            ),
+            _champ("authentification", "Accès", "choix", defaut="aucune", options=[
+                {"valeur": "aucune", "libelle": "Public, sans clé"},
+                {"valeur": "jeton", "libelle": "Jeton (Bearer)"},
+                {"valeur": "entete", "libelle": "Clé d'API dans un en-tête"},
+                {"valeur": "parametre", "libelle": "Clé d'API dans l'adresse"},
+                {"valeur": "identifiants", "libelle": "Utilisateur et mot de passe"},
+            ]),
+            _champ("nom_cle", "Nom de la clé", aide="Donné par la documentation du portail, par exemple X-API-Key ou api_key", si=["entete", "parametre"]),
+            _champ("utilisateur", "Utilisateur", si=["identifiants"]),
+            _champ("cle", "Clé, jeton ou mot de passe", "secret", si=["jeton", "entete", "parametre", "identifiants"]),
+            _champ("emplacement", "Emplacement des lignes dans le JSON", obligatoire=False, aide="Vide : trouvé automatiquement. Par exemple data.items"),
+        ],
+    },
+    {
+        "type": "dossier", "libelle": "Dossier de fichiers", "aide": "Fichiers CSV, Excel, Parquet et JSON de cet ordinateur",
         "champs": [_champ("chemin", "Chemin du dossier", aide="Par exemple C:\\Users\\moi\\Documents\\exports. Les sous-dossiers sont inclus.")],
     },
 ]
@@ -75,24 +97,41 @@ def _nettoyer(saisie: Saisie, ancienne: dict | None) -> dict:
         valeur = saisie.champs.get(champ["nom"])
         if isinstance(valeur, str) and champ["type"] != "secret":
             valeur = valeur.strip()
+        if champ["si"] and saisie.champs.get("authentification") not in champ["si"]:
+            valeur = None
         propres[champ["nom"]] = None if valeur == "" else valeur
     secrets = [c["nom"] for c in connecteur["champs"] if c["type"] == "secret"]
     if ancienne:
         # Le mot de passe enregistré n'est jamais envoyé à un autre serveur que celui pour lequel il a été saisi.
-        inchangee = all(propres[n] == ancienne["champs"].get(n) for n in propres if n in ("hote", "port", "utilisateur", "ssl", "cle_acces", "serveur"))
+        inchangee = all(propres[n] == ancienne["champs"].get(n) for n in propres if n in ("hote", "port", "utilisateur", "ssl", "cle_acces", "serveur", "authentification", "nom_cle"))
+        if inchangee and saisie.connecteur == "web":
+            inchangee = web.hotes(propres["adresses"] or "") <= web.hotes(ancienne["champs"]["adresses"])
         for nom in secrets:
+            attendu = next(c for c in connecteur["champs"] if c["nom"] == nom)["si"]
+            if attendu and propres["authentification"] not in attendu:
+                continue
             if propres[nom] is None and ancienne["champs"].get(nom):
                 if not inchangee:
                     raise ConfigError("Les coordonnées ont changé : saisissez de nouveau le mot de passe ou la clé secrète.")
                 propres[nom] = ancienne["champs"][nom]
     for champ in connecteur["champs"]:
         valeur = propres[champ["nom"]]
+        if champ["si"] and propres.get("authentification") not in champ["si"]:
+            continue
+        if champ["type"] == "choix" and valeur not in [o["valeur"] for o in champ["options"]]:
+            raise ConfigError(f"Choisissez une valeur pour « {champ['libelle']} ».")
         if champ["obligatoire"] and valeur is None:
             raise ConfigError(f"Remplissez le champ « {champ['libelle']} ».")
         if champ["type"] == "nombre" and valeur is not None and not (str(valeur).isdigit() and 0 < int(valeur) < 65536):
             raise ConfigError(f"Le champ « {champ['libelle']} » doit être un nombre entre 1 et 65535.")
         if champ["type"] == "nombre" and valeur is not None:
             propres[champ["nom"]] = int(valeur)
+    if saisie.connecteur == "web":
+        web.lire_adresses(propres["adresses"])
+        if propres["nom_cle"] and not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", propres["nom_cle"]):
+            raise ConfigError("Le nom de la clé ne peut contenir que des lettres, des chiffres, - et _.")
+        if propres["cle"]:
+            web.verifier_chiffrement(propres["adresses"])
     if propres.get("serveur") and not re.match(r"https?://", propres["serveur"]):
         raise ConfigError("L'adresse du service doit commencer par https://")
     return propres
@@ -137,14 +176,16 @@ def expliquer(erreur: Exception, secrets: list[str] | None = None) -> str:
     return f"{explication} (Détail : {message})" if explication else message
 
 
-def essayer(source: dict, secrets: list[str]) -> list[dict]:
+def essayer(source: dict, secrets: list[str]) -> tuple[list[dict], list[str]]:
     try:
-        tables, _ = lister_tables(source)
+        tables, remarques = lister_tables(source)
     except Exception as erreur:
         raise ConfigError(expliquer(erreur, secrets)) from erreur
+    if not tables and remarques:
+        raise ConfigError(" ".join(remarques[:3]))
     if not tables:
         raise ConfigError("La connexion fonctionne, mais aucune table ou aucun fichier lisible n'a été trouvé.")
-    return tables
+    return tables, remarques
 
 
 # --- Enregistrement -------------------------------------------------------------------------------
@@ -226,7 +267,7 @@ def structure(source: dict, actualiser: bool = False) -> tuple[list[dict], list[
         tables, remarques = lister_tables(source)
         resultat, duree = (tables, remarques, None), DUREE
     except Exception as erreur:  # une source injoignable ne doit pas cacher les autres
-        secrets = [v for v in (source.get("cle_secrete"), source["url"].password if source.get("url") else None) if v]
+        secrets = [v for v in (source.get("cle_secrete"), source.get("cle"), source["url"].password if source.get("url") else None) if v]
         resultat, duree = ([], [], expliquer(erreur, secrets)), DUREE_ERREUR
     with _acces:
         _memoire[source["nom"]] = (time.monotonic() + duree, signature, resultat)

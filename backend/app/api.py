@@ -145,16 +145,16 @@ def voir_connexion(nom: str):
     }
 
 
-def _essai(saisie: Saisie, nom: str | None) -> tuple[str, dict, list[dict]]:
+def _essai(saisie: Saisie, nom: str | None) -> tuple[list[dict], list[str]]:
     with lecture() as dwh:
         interne, champs = preparer(saisie, nom, dwh)
-    tables = essayer(en_source(interne, saisie.libelle, saisie.connecteur, champs), list(secrets_de(saisie.connecteur, champs).values()))
-    return interne, champs, tables
+    return essayer(en_source(interne, saisie.libelle, saisie.connecteur, champs), list(secrets_de(saisie.connecteur, champs).values()))
 
 
 @app.post("/api/connexions/essai")
 def essayer_connexion(saisie: Saisie, nom: str | None = None):
-    return {"tables": [t["nom"] for t in _essai(saisie, nom)[2]]}
+    tables, remarques = _essai(saisie, nom)
+    return {"tables": [t["nom"] for t in tables], "remarques": remarques}
 
 
 @app.post("/api/connexions", status_code=201)
