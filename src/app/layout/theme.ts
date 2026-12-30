@@ -1,42 +1,42 @@
 import { definePreset } from '@primeuix/themes';
 import Aura from '@primeuix/themes/aura';
 
-/** Couleurs de DataHub : vert olive pour les actions, crème pour le fond. */
-export const OLIVE = {
-    50: '#f7f8ec',
-    100: '#edefd3',
-    200: '#dbe0ab',
-    300: '#c3cb7b',
-    400: '#98a548',
-    500: '#6b752d',
-    600: '#575f25',
-    700: '#454b1f',
-    800: '#383d1c',
-    900: '#30341a',
-    950: '#191b0b'
+/** Couleurs de DataHub : bleu pétrole pour les actions, gris très clair pour le fond, corail dans les graphiques. */
+export const PETROLE = {
+    50: '#f1f6f7',
+    100: '#dde9eb',
+    200: '#b7d0d5',
+    300: '#87b2b8',
+    400: '#57929c',
+    500: '#0f6472',
+    600: '#0c525d',
+    700: '#0a424b',
+    800: '#08343b',
+    900: '#062a30',
+    950: '#041a1e'
 };
 
-export const CREME = {
-    0: '#fffdf7',
-    50: '#fbf6ea',
-    100: '#f5eedc',
-    200: '#e9dfc8',
-    300: '#d6c9ab',
-    400: '#aa9c7e',
-    500: '#6f634b',
-    600: '#5c523d',
-    700: '#4a4232',
-    800: '#322d22',
-    900: '#211d16',
-    950: '#14110c'
+export const BRUME = {
+    0: '#ffffff',
+    50: '#f8fafa',
+    100: '#f2f6f6',
+    200: '#dbe6e7',
+    300: '#becbcd',
+    400: '#899a9e',
+    500: '#4f646a',
+    600: '#3f565d',
+    700: '#2c444b',
+    800: '#18323a',
+    900: '#112329',
+    950: '#0b161a'
 };
 
 export const DataHubPreset = definePreset(Aura, {
-    semantic: { primary: OLIVE, colorScheme: { light: { surface: CREME }, dark: { surface: CREME } } }
+    semantic: { primary: PETROLE, colorScheme: { light: { surface: BRUME }, dark: { surface: BRUME } } }
 });
 
-export const CHART_COLORS = ['#6b752d', '#d19a45', '#8c4a2f', '#4f7d7a', '#b5a888'];
+export const CHART_COLORS = ['#0f6472', '#e8785a', '#6fb3b8', '#e5b453', '#8a9ba0'];
 
 export function chartColors(dark: boolean) {
-    return dark ? { text: CREME[400], grid: CREME[700] } : { text: CREME[500], grid: CREME[200] };
+    return dark ? { text: BRUME[400], grid: BRUME[700] } : { text: BRUME[500], grid: BRUME[200] };
 }

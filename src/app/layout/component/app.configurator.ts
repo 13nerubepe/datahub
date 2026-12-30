@@ -9,7 +9,7 @@ import Nora from '@primeuix/themes/nora';
 import { PrimeNG } from 'primeng/config';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { LayoutService } from '@/app/layout/service/layout.service';
-import { CREME, OLIVE } from '@/app/layout/theme';
+import { BRUME, PETROLE } from '@/app/layout/theme';
 
 const presets = {
     Aura,
@@ -122,7 +122,7 @@ export class AppConfigurator {
     }
 
     surfaces: SurfacesType[] = [
-        { name: 'crème', palette: CREME },
+        { name: 'brume', palette: BRUME },
         {
             name: 'slate',
             palette: {
@@ -275,7 +275,7 @@ export class AppConfigurator {
         const presetPalette = presets[this.layoutService.layoutConfig().preset as KeyOfType<typeof presets>].primitive;
         const colors = ['emerald', 'green', 'lime', 'orange', 'amber', 'yellow', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
         const palettes: SurfacesType[] = [
-            { name: 'olive', palette: OLIVE },
+            { name: 'pétrole', palette: PETROLE },
             { name: 'noir', palette: {} }
         ];
 
