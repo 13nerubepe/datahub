@@ -3,6 +3,7 @@
 # secteurs : id, libellé, et fiches utiles à ce métier (de la plus importante à la moins importante).
 # fiches   : une information que la structure suit. L'utilisateur indique dans quelle table elle se trouve.
 #   champs   : nom: [libellé, type, noms de colonnes habituels]. Une étoile après le type : champ obligatoire.
+#   sens     : bas si une hausse est une mauvaise nouvelle, neutre si elle n'est ni bonne ni mauvaise. Sinon haut.
 #   rapports : nom: [titre, axes, mesures, filtres]. Un rapport n'est créé que si ses champs sont remplis.
 #     axes    : champ, ou champ:mois
 #     mesures : « nom: calcul champ ». La première est affichée sur le graphique.
@@ -86,6 +87,7 @@ fiches:
       ventes_par_paiement: [Ventes par mode de paiement, [paiement], {montant: somme montant, ventes: nombre}]
   stock:
     titre: Stock
+    sens: neutre
     aide: Une ligne par article en stock.
     champs:
       produit: [Produit, texte*, [produit, article, designation, libelle, medicament, product]]
@@ -101,6 +103,7 @@ fiches:
       stock_par_peremption: [Quantités par mois de péremption, [peremption:mois], {quantite: somme quantite, articles: nombre}]
   achats:
     titre: Achats aux fournisseurs
+    sens: bas
     aide: Une ligne par commande ou facture d'un fournisseur.
     champs:
       date: [Date, date*, [date, date_achat, date_commande, date_facture]]
@@ -114,6 +117,7 @@ fiches:
       achats_par_produit: [Achats par produit, [produit], {montant: somme montant, quantite: somme quantite}]
   depenses:
     titre: Dépenses
+    sens: bas
     aide: Une ligne par dépense.
     champs:
       date: [Date, date*, [date, date_depense, date_paiement, jour]]
@@ -143,6 +147,7 @@ fiches:
       factures_par_statut: [Factures par statut, [statut], {montant: somme montant, factures: nombre}]
   personnel:
     titre: Personnel
+    sens: neutre
     aide: Une ligne par employé. Le nom n'est pas nécessaire.
     champs:
       service: [Service ou agence, texte*, [service, departement, agence, direction, site, affectation]]
@@ -160,6 +165,7 @@ fiches:
       embauches_par_mois: [Embauches par mois, [embauche:mois], {embauches: nombre}]
   livraisons:
     titre: Livraisons
+    sens: neutre
     aide: Une ligne par livraison ou expédition.
     champs:
       date: [Date, date*, [date, date_livraison, date_expedition, shippeddate, jour]]
@@ -175,6 +181,7 @@ fiches:
       livraisons_par_statut: [Livraisons par statut, [statut], {livraisons: nombre}]
   credits:
     titre: Crédits
+    sens: neutre
     aide: Une ligne par crédit accordé.
     champs:
       date: [Date d'octroi, date*, [date, date_octroi, date_credit, date_deblocage, date_pret]]
@@ -246,6 +253,7 @@ fiches:
       primes_par_agence: [Primes par agence, [agence], {montant: somme montant, contrats: nombre}]
   sinistres:
     titre: Sinistres
+    sens: bas
     aide: Une ligne par sinistre déclaré.
     champs:
       date: [Date de déclaration, date*, [date, date_declaration, date_sinistre, date_survenance]]
@@ -259,6 +267,7 @@ fiches:
       sinistres_par_statut: [Sinistres par statut, [statut], {sinistres: nombre, montant: somme montant}]
   consultations:
     titre: Consultations et examens
+    sens: neutre
     aide: Une ligne par passage. Le nom du patient n'est pas nécessaire.
     champs:
       date: [Date, date*, [date, date_consultation, date_visite, date_examen, jour]]
@@ -305,6 +314,7 @@ fiches:
       scolarite_par_paiement: [Paiements par mode, [paiement], {montant: somme montant, paiements: nombre}]
   notes:
     titre: Notes
+    sens: neutre
     aide: Une ligne par note d'un élève dans une matière.
     champs:
       matiere: [Matière, texte*, [matiere, cours, module, ue, discipline]]
@@ -332,6 +342,7 @@ fiches:
       prestations_par_type: [Prestations par type, [type], {prestations: nombre, montant: somme montant}]
   dossiers:
     titre: Dossiers
+    sens: neutre
     aide: Une ligne par dossier ou demande.
     champs:
       date: [Date de dépôt, date*, [date, date_depot, date_ouverture, date_reception, date_demande]]
@@ -389,6 +400,7 @@ fiches:
       trajets_par_chauffeur: [Trajets par chauffeur, [chauffeur], {trajets: nombre, recette: somme recette}]
   chantiers:
     titre: Dépenses des chantiers
+    sens: neutre
     aide: Une ligne par dépense liée à un chantier.
     champs:
       chantier: [Chantier, texte*, [chantier, projet, site, ouvrage]]
@@ -458,6 +470,7 @@ fiches:
       taxes_par_zone: [Recettes par quartier, [zone], {montant: somme montant, encaissements: nombre}]
   projets:
     titre: Dépenses des projets
+    sens: neutre
     aide: Une ligne par dépense ou décaissement.
     champs:
       projet: [Projet, texte*, [projet, programme, activite]]
@@ -472,6 +485,7 @@ fiches:
       projets_par_mois: [Dépenses des projets par mois, [date:mois], {montant: somme montant, operations: nombre}]
   beneficiaires:
     titre: Bénéficiaires
+    sens: neutre
     aide: Une ligne par bénéficiaire ou par distribution. Le nom n'est pas nécessaire.
     champs:
       projet: [Projet ou activité, texte*, [projet, activite, programme]]

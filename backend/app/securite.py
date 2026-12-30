@@ -86,7 +86,7 @@ def lire_session(jeton: str | None) -> tuple[str, int] | None:
 
 # --- Droits ---------------------------------------------------------------------------------------
 
-LECTURE = re.compile(r"/api/(entrepot|rapports|syncs|structure|moi)(/.*)?")
+LECTURE = re.compile(r"/api/(entrepot|rapports|decisions|syncs|structure|moi)(/.*)?")
 RESPONSABLE = re.compile(r"/api/(membres|administration)(/.*)?")
 
 

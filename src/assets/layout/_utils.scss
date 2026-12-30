@@ -85,6 +85,78 @@
     color: inherit;
 }
 
+/* Tableau de décision */
+.point {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--surface-border);
+
+    &:last-child {
+        border-bottom: 0;
+        padding-bottom: 0;
+    }
+
+    > .pi {
+        margin-top: 0.15rem;
+        font-size: 1.25rem;
+        color: var(--level-color);
+    }
+
+    .level {
+        color: var(--level-color);
+        font-weight: 600;
+    }
+
+    &.urgent {
+        --level-color: var(--p-red-600);
+    }
+
+    &.attention {
+        --level-color: var(--p-amber-700);
+    }
+
+    &.info {
+        --level-color: var(--text-color-secondary);
+    }
+
+    @media (max-width: 600px) {
+        flex-wrap: wrap;
+
+        > .grow {
+            flex-basis: 70%;
+        }
+    }
+}
+
+.trend-good {
+    color: var(--p-green-700);
+}
+
+.trend-bad {
+    color: var(--p-red-600);
+}
+
+.app-dark {
+    .point.urgent {
+        --level-color: var(--p-red-400);
+    }
+
+    .point.attention {
+        --level-color: var(--p-amber-400);
+    }
+
+    .trend-good {
+        color: var(--p-green-400);
+    }
+
+    .trend-bad {
+        color: var(--p-red-400);
+    }
+}
+
 /* Étapes numérotées : le numéro devient une coche une fois l'étape faite. */
 .steps {
     display: grid;

@@ -1,6 +1,6 @@
 """Tables techniques de DataHub. Les données sont dans bronze_* (copies), silver_* (nettoyées) et gold_* (résumées)."""
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, MetaData, String, Table, Text
 
 technique = MetaData()
 
@@ -67,6 +67,26 @@ fichier = Table(
     Column("empreinte", String(64), nullable=False),
     Column("ajoute_le", DateTime, nullable=False),  # UTC
     Column("contenu", LargeBinary, nullable=False),
+)
+
+# Tableau de décision.
+objectif = Table(
+    "objectif", technique,
+    Column("cle", String(100), primary_key=True),  # fiche/mesure
+    Column("valeur", Float, nullable=False),  # par mois
+)
+decision = Table(
+    "decision", technique,
+    Column("id", String(12), primary_key=True),
+    Column("sujet", String(200), nullable=False),
+    Column("texte", Text, nullable=False),
+    Column("responsable", String(100), nullable=False),
+    Column("echeance", String(10), nullable=False),
+    Column("statut", String(12), nullable=False),
+    Column("point", String(120), nullable=False),
+    Column("auteur", String(100), nullable=False),
+    Column("creee_le", DateTime, nullable=False),  # UTC
+    Column("depart", Float),  # valeur du point le jour de la décision
 )
 
 # --- Comptes : rangés à part des entrepôts ----------------------------------------------------------

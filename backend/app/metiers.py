@@ -56,7 +56,7 @@ def _catalogue() -> tuple[list[dict], dict[str, dict]]:
                 "mesures": [(m, *(c.split() + [None])[:2]) for m, c in mesures.items()],
                 "filtres": [f.split(" ", 2) for f in (filtres[0] if filtres else [])],
             })
-        fiches[identifiant] = {"id": identifiant, "titre": fiche["titre"], "aide": fiche["aide"], "champs": champs, "rapports": rapports}
+        fiches[identifiant] = {"id": identifiant, "titre": fiche["titre"], "aide": fiche["aide"], "sens": fiche.get("sens", "haut"), "champs": champs, "rapports": rapports}
     return secteurs, fiches
 
 

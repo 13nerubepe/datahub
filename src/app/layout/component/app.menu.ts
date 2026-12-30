@@ -26,6 +26,7 @@ export class AppMenu {
                 label: 'Ma structure',
                 items: [
                     { label: 'Tableau de bord', icon: 'pi pi-fw pi-home', routerLink: ['/'] },
+                    { label: 'Tableau de décision', icon: 'pi pi-fw pi-compass', routerLink: ['/decisions'] },
                     { label: 'Mes rapports', icon: 'pi pi-fw pi-check-square', routerLink: ['/rapports'], visible: edit },
                     { label: this.session.isManager() ? 'Structure et membres' : 'Mon compte', icon: 'pi pi-fw pi-building', routerLink: ['/structure'] }
                 ]

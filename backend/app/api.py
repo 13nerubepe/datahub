@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, export, fichiers, gestion, metiers, planification, plateforme, securite
+from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -69,6 +69,10 @@ ACTIONS = {
     ("PUT", "/api/assistant"): "a réglé l'assistant IA",
     ("POST", "/api/exemple"): "a chargé l'exemple de ventes",
     ("POST", "/api/syncs"): "a lancé une copie ou une construction",
+    ("POST", "/api/decisions"): "a noté une décision",
+    ("PUT", "/api/decisions/{nom}"): "a modifié une décision",
+    ("DELETE", "/api/decisions/{nom}"): "a supprimé une décision",
+    ("PUT", "/api/decisions/objectifs/{sujet}/{mesure}"): "a changé un objectif",
     ("PUT", "/api/planification"): "a réglé la mise à jour automatique",
     ("PUT", "/api/structure"): "a modifié les renseignements de la structure",
     ("PUT", "/api/moi/mot-de-passe"): "a changé son mot de passe",
@@ -869,6 +873,39 @@ def lancer(requete: Request, mode: Literal["nouveautes", "complet", "constructio
     # Le fil garde la structure de l'utilisateur qui a lancé la copie.
     threading.Thread(target=copy_context().run, args=(synchroniser, mode, verrou, _moi(requete).structure_id)).start()
     return {"statut": "en_cours"}
+
+
+# --- Tableau de décision ----------------------------------------------------------------------------
+
+
+@app.get("/api/decisions")
+def voir_decisions():
+    with lecture() as dwh:
+        return pilotage.tableau(dwh)
+
+
+@app.post("/api/decisions", status_code=201)
+def prendre_decision(saisie: pilotage.Decision, requete: Request):
+    with ecriture() as dwh:
+        return {"id": pilotage.prendre_decision(saisie, _moi(requete).nom, dwh)}
+
+
+@app.put("/api/decisions/objectifs/{sujet}/{mesure}", status_code=204)
+def fixer_objectif(sujet: str, mesure: str, saisie: pilotage.Objectif):
+    with ecriture() as dwh:
+        pilotage.fixer_objectif(f"{sujet}/{mesure}", saisie, dwh)
+
+
+@app.put("/api/decisions/{nom}", status_code=204)
+def modifier_decision(nom: str, saisie: pilotage.Decision):
+    with ecriture() as dwh:
+        pilotage.modifier_decision(nom, saisie, dwh)
+
+
+@app.delete("/api/decisions/{nom}", status_code=204)
+def supprimer_decision(nom: str):
+    with ecriture() as dwh:
+        pilotage.supprimer_decision(nom, dwh)
 
 
 # --- Exports et liens pour d'autres logiciels ---------------------------------------------------------

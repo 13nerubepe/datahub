@@ -204,6 +204,57 @@ export interface Schedule {
     prochaine: string | null;
 }
 
+/** Chiffre suivi chaque mois, comparé au mois terminé d'avant. */
+export interface Indicator {
+    cle: string;
+    fiche: string;
+    libelle: string;
+    sens: 'haut' | 'bas' | 'neutre';
+    mois: string;
+    mois_precedent: string;
+    valeur: number | null;
+    precedente: number | null;
+    variation: number | null;
+    historique: { mois: string; valeur: number | null }[];
+    en_cours: { mois: string; jusqu_au: string; valeur: number | null; rythme: number | null } | null;
+    objectif: number | null;
+}
+
+export interface Point {
+    cle: string;
+    gravite: 'urgent' | 'attention' | 'info';
+    titre: string;
+    detail: string;
+    valeur: number | null;
+    rapport: string | null;
+}
+
+export interface DecisionInput {
+    sujet: string;
+    texte: string;
+    responsable: string;
+    echeance: string;
+    statut: 'a_faire' | 'faite' | 'abandonnee';
+    point: string;
+}
+
+export interface Decision extends DecisionInput {
+    id: string;
+    auteur: string;
+    creee_le: string;
+    /** Valeur du point le jour de la décision, puis aujourd'hui. */
+    depart: number | null;
+    actuelle: number | null;
+    /** Le problème n'apparaît plus dans les points à traiter. */
+    disparu: boolean;
+}
+
+export interface Steering {
+    indicateurs: Indicator[];
+    points: Point[];
+    decisions: Decision[];
+}
+
 /** Lien de lecture donné à un autre logiciel, comme Power BI. */
 export interface ExternalLink {
     id: string;
@@ -261,6 +312,11 @@ export class WarehouseApi {
 
     syncs = () => this.http.get<Sync[]>('/api/syncs');
     start = (mode: SyncMode) => this.http.post('/api/syncs', null, { ...this.options, params: { mode } });
+
+    steering = () => this.http.get<Steering>('/api/decisions');
+    setGoal = (cle: string, valeur: number | null) => this.http.put(`/api/decisions/objectifs/${cle}`, { valeur }, this.options);
+    saveDecision = (d: DecisionInput, id?: string) => (id ? this.http.put(`/api/decisions/${id}`, d, this.options) : this.http.post('/api/decisions', d, this.options));
+    deleteDecision = (id: string) => this.http.delete(`/api/decisions/${id}`, this.options);
 
     exportReports = (format: 'pptx' | 'xlsx', formes: string, couleurs: string) => this.http.get('/api/rapports/export', { params: { format, formes, couleurs }, responseType: 'blob' });
     externalLinks = () => this.http.get<ExternalLink[]>('/api/administration/liens');
