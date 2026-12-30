@@ -42,6 +42,49 @@
     gap: 0.45rem;
 }
 
+.announcement {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    max-width: none;
+    margin-top: 1.25rem;
+    padding: 0.8rem 1.25rem;
+    border: 1px solid var(--metal-gold);
+    border-radius: var(--content-border-radius);
+    background: color-mix(in srgb, var(--metal-gold) 14%, var(--surface-card));
+}
+
+.gauge {
+    height: 6px;
+    margin-top: 0.6rem;
+    border-radius: 3px;
+    background: var(--surface-border);
+
+    span {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--primary-color);
+    }
+
+    &.full span {
+        background: var(--p-red-500);
+    }
+}
+
+/* Choix de la forme d'un graphique : les raisons doivent rester lisibles. */
+.shape-panel .p-select-option.p-disabled {
+    opacity: 1;
+
+    > span {
+        opacity: 0.72;
+    }
+}
+
+.shape-panel .p-select-option.p-select-option-selected .text-muted-color {
+    color: inherit;
+}
+
 /* Étapes numérotées : le numéro devient une coche une fois l'étape faite. */
 .steps {
     display: grid;

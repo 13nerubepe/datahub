@@ -17,7 +17,11 @@ DUREE_SESSION = 12 * 3600
 COOKIE = "datahub_session"
 # Adresses utilisables sans être connecté. Tout le reste de l'API demande une session.
 LIBRES = {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription"}
-INVITATION = re.compile(r"/api/invitations/[^/]+")
+INVITATION = re.compile(r"/api/(invitations|liens)/[^/]+")
+# Le concepteur a sa propre session, limitée à ces adresses : elle n'ouvre jamais les données d'une structure.
+PLATEFORME = "/api/plateforme"
+PLATEFORME_LIBRES = {f"{PLATEFORME}/session", f"{PLATEFORME}/installation"}
+COOKIE_PLATEFORME = "datahub_plateforme"
 
 EN_TETES = {
     "X-Content-Type-Options": "nosniff",
@@ -83,7 +87,7 @@ def lire_session(jeton: str | None) -> tuple[str, int] | None:
 # --- Droits ---------------------------------------------------------------------------------------
 
 LECTURE = re.compile(r"/api/(entrepot|rapports|syncs|structure|moi)(/.*)?")
-RESPONSABLE = re.compile(r"/api/membres(/.*)?")
+RESPONSABLE = re.compile(r"/api/(membres|administration)(/.*)?")
 
 
 def libre(chemin: str) -> bool:

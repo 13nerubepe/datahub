@@ -12,6 +12,7 @@ from sqlalchemy import insert, update
 
 from .config import RACINE, dans_espace, entrepot, espace_actif
 from .connexions import expliquer, toutes_sources
+from .gestion import lire_suivi, verifier_stockage
 from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
 from .modele import journal
 from .EDA import construire, lire_recettes, verifier_toutes
@@ -26,7 +27,7 @@ def maintenant() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> dict:
+def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None, structure_id: str | None = None) -> dict:
     """Lance une synchronisation. Tout est validé d'un bloc : en cas d'erreur, l'entrepôt ne change pas.
 
     mode : nouveautes, complet, ou construction (reconstruit les tables sans relire les sources)
@@ -49,6 +50,9 @@ def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> di
                 recettes = lire_recettes(connexion)
                 verifier_toutes(recettes, choix)
                 if mode != "construction":
+                    etape = "Espace disponible"
+                    if structure_id:
+                        verifier_stockage(structure_id)
                     sources = [s for s in toutes_sources(connexion) if s["nom"] in choix]
                     for source in sources:
                         etape = source["libelle"]
@@ -95,10 +99,12 @@ if __name__ == "__main__":
 
     echecs = 0
     for s in lister_structures():
+        if lire_suivi(s["id"]).statut != "active":
+            continue
         print(f"--- {s['nom']}")
         try:
             with dans_espace(s["espace"]):
-                resultat = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes")
+                resultat = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes", structure_id=s["id"])
             afficher(resultat)
             echecs += resultat["statut"] != "reussie"
         except Exception as erreur:  # une structure en échec ne bloque pas les autres

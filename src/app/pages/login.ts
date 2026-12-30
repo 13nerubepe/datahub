@@ -29,6 +29,7 @@ import { AppLogo } from '@/app/layout/component/app.logo';
                     <p-message severity="error" styleClass="mt-4">{{ error() }}</p-message>
                 }
                 <p-button type="submit" label="Se connecter" styleClass="w-full mt-6" [loading]="busy()" [disabled]="!email || !password" />
+                <p class="mt-4 text-sm text-muted-color">Mot de passe oublié ? Demandez un lien au responsable de votre structure.</p>
                 @if (service.session()?.inscriptions !== false) {
                     <p class="mt-6 pt-6 border-t border-surface text-center">Nouveau ici ? <a routerLink="/inscription" class="text-primary font-medium hover:underline">Créer l'espace de ma structure</a></p>
                 }

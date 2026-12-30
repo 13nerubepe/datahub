@@ -20,6 +20,19 @@ export class DatasetStore {
     readonly error = signal('');
     readonly categories = computed(() => [...new Set(this.items().map((d) => d.category))].sort((a, b) => a.localeCompare(b, 'fr')));
 
+    readonly stats = computed(() => {
+        const list = this.items();
+        const sum = (pick: (d: Dataset) => number) => list.reduce((total, d) => total + pick(d), 0);
+        const cells = sum((d) => d.rowCount * d.columns.length);
+        const missing = sum((d) => d.columns.reduce((t, c) => t + c.missing, 0));
+        return [
+            { label: 'Jeux de données', value: list.length.toLocaleString('fr') },
+            { label: 'Lignes au total', value: sum((d) => d.rowCount).toLocaleString('fr') },
+            { label: 'Catégories', value: this.categories().length.toLocaleString('fr') },
+            { label: 'Cellules remplies', value: cells ? (1 - missing / cells).toLocaleString('fr', { style: 'percent', maximumFractionDigits: 1 }) : '–' }
+        ];
+    });
+
     constructor() {
         this.refresh();
     }

@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, fichiers, metiers, securite
+from . import comptes, exploration, fichiers, gestion, metiers, plateforme, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -47,12 +47,54 @@ def _connecte(requete: Request) -> Utilisateur | None:
     return comptes.lire_utilisateur(*session) if session else None
 
 
+def _concepteur(requete: Request) -> plateforme.Concepteur | None:
+    session = securite.lire_session(requete.cookies.get(securite.COOKIE_PLATEFORME))
+    return plateforme.lire_concepteur(*session) if session else None
+
+
+# Ce qui est écrit dans le journal d'activité, une fois l'action réussie. Le détail vient du nom dans l'adresse.
+ACTIONS = {
+    ("PUT", "/api/sources/{nom}/selection"): "a choisi les tables à copier dans la source {nom}",
+    ("POST", "/api/connexions"): "a ajouté une source",
+    ("PUT", "/api/connexions/{nom}"): "a modifié la source {nom}",
+    ("DELETE", "/api/connexions/{nom}"): "a retiré la source {nom}",
+    ("PUT", "/api/fichiers"): "a envoyé le fichier {nom}",
+    ("DELETE", "/api/fichiers"): "a retiré le fichier {nom}",
+    ("PUT", "/api/modeles/{nom}"): "a préparé les rapports « {nom} »",
+    ("DELETE", "/api/modeles/{nom}"): "a supprimé les rapports « {nom} »",
+    ("PUT", "/api/recettes"): "a validé des tables proposées par l'assistant",
+    ("PUT", "/api/recettes/{nom}"): "a enregistré la table {nom}",
+    ("DELETE", "/api/recettes/{nom}"): "a supprimé la table {nom}",
+    ("PUT", "/api/assistant"): "a réglé l'assistant IA",
+    ("POST", "/api/exemple"): "a chargé l'exemple de ventes",
+    ("POST", "/api/syncs"): "a lancé une copie ou une construction",
+    ("PUT", "/api/structure"): "a modifié les renseignements de la structure",
+    ("PUT", "/api/moi/mot-de-passe"): "a changé son mot de passe",
+}
+
+
+def _journaliser(requete: Request, u: Utilisateur) -> None:
+    route = getattr(requete.scope.get("route"), "path", None)
+    action = getattr(requete.state, "action", None) or ACTIONS.get((requete.method, route))
+    if action:
+        nom = requete.path_params.get("nom") or requete.query_params.get("nom", "")
+        gestion.noter(u.structure_id, u.nom, action.replace("{nom}", nom[:120]))
+
+
 @app.middleware("http")
 async def exiger_connexion(requete: Request, suite):
     """Toute l'API demande une session, et chaque requête est enfermée dans l'entrepôt de sa structure."""
     chemin = requete.url.path
-    if not chemin.startswith("/api") or securite.libre(chemin):
+    if not chemin.startswith("/api") or securite.libre(chemin) or chemin in securite.PLATEFORME_LIBRES:
         reponse = await suite(requete)
+    elif chemin == securite.PLATEFORME or chemin.startswith(f"{securite.PLATEFORME}/"):
+        try:
+            concepteur = await run_in_threadpool(_concepteur, requete)
+        except (DBAPIError, ConfigError) as erreur:
+            reponse = JSONResponse({"detail": message_sur(erreur)}, status_code=503)
+        else:
+            requete.state.concepteur = concepteur
+            reponse = await suite(requete) if concepteur else JSONResponse({"detail": "Connectez-vous à l'administration."}, status_code=401)
     else:
         try:
             utilisateur = await run_in_threadpool(_connecte, requete)
@@ -61,12 +103,16 @@ async def exiger_connexion(requete: Request, suite):
         else:
             if utilisateur is None:
                 reponse = JSONResponse({"detail": "Connectez-vous pour continuer."}, status_code=401)
+            elif utilisateur.statut != "active" and not chemin.startswith("/api/moi"):
+                reponse = JSONResponse({"detail": "L'espace de votre structure n'est pas ouvert pour le moment."}, status_code=403)
             elif not securite.autorise(utilisateur.role, requete.method, chemin):
                 reponse = JSONResponse({"detail": "Votre rôle ne permet pas cette action. Demandez au responsable de votre structure."}, status_code=403)
             else:
                 requete.state.utilisateur = utilisateur
                 with dans_espace(utilisateur.espace):
                     reponse = await suite(requete)
+                if reponse.status_code < 400 and requete.method not in ("GET", "HEAD"):
+                    await run_in_threadpool(_journaliser, requete, utilisateur)
     reponse.headers.update(securite.EN_TETES)
     if chemin.startswith("/api"):
         reponse.headers["Cache-Control"] = "no-store"
@@ -121,11 +167,12 @@ class NouveauRole(BaseModel):
 
 
 def _session(u: Utilisateur | None) -> dict:
-    base = {"en_ligne": securite.en_ligne(), "inscriptions": securite.inscriptions_ouvertes(), "connecte": u is not None}
+    base = {"en_ligne": securite.en_ligne(), "inscriptions": securite.inscriptions_ouvertes() and gestion.lire_reglages().inscriptions, "connecte": u is not None}
     if u is None:
         return base
-    s = comptes.lire_structure(u.structure_id)
+    s, suivi, reglages = comptes.lire_structure(u.structure_id), gestion.lire_suivi(u.structure_id), gestion.lire_reglages()
     return base | {
+        "statut": suivi.statut, "motif": suivi.motif, "annonce": reglages.annonce, "contact": reglages.contact,
         "utilisateur": {"id": u.id, "nom": u.nom, "email": u.email, "role": u.role},
         "structure": {k: s[k] for k in ("nom", "secteur", "secteur_libelle", "precision", "ville", "pays", "logo")} | {"espace": u.espace},
     }
@@ -153,6 +200,7 @@ def se_connecter(saisie: Identifiants):
     utilisateur = comptes.se_connecter(saisie.email, saisie.mot_de_passe)
     if utilisateur is None:
         raise HTTPException(401, "Adresse email ou mot de passe incorrect.")
+    gestion.noter(utilisateur.structure_id, utilisateur.nom, "s'est connecté")
     return _ouvrir(utilisateur)
 
 
@@ -171,7 +219,9 @@ def secteurs():
 
 @app.post("/api/inscription", status_code=201)
 def inscrire(saisie: comptes.Inscription):
-    return _ouvrir(comptes.inscrire(saisie), 201)
+    u = comptes.inscrire(saisie)
+    gestion.noter(u.structure_id, u.nom, "a créé l'espace de la structure")
+    return _ouvrir(u, 201)
 
 
 @app.get("/api/invitations/{secret}")
@@ -181,7 +231,26 @@ def voir_invitation(secret: str):
 
 @app.post("/api/invitations/{secret}", status_code=201)
 def accepter_invitation(secret: str, personne: comptes.Personne):
-    return _ouvrir(comptes.accepter(secret, personne), 201)
+    u = comptes.accepter(secret, personne)
+    gestion.noter(u.structure_id, u.nom, f"a rejoint la structure comme {u.role}")
+    return _ouvrir(u, 201)
+
+
+class NouveauSecret(BaseModel):
+    nouveau: str = Field(max_length=200)
+
+
+@app.get("/api/liens/{secret}")
+def voir_lien(secret: str):
+    ligne = comptes.lire_lien(secret)
+    return {"nom": ligne.nom, "email": ligne.email}
+
+
+@app.post("/api/liens/{secret}")
+def utiliser_lien(secret: str, saisie: NouveauSecret):
+    u = comptes.utiliser_lien(secret, saisie.nouveau)
+    gestion.noter(u.structure_id, u.nom, "a choisi un nouveau mot de passe avec un lien")
+    return _ouvrir(u)
 
 
 @app.put("/api/moi/mot-de-passe")
@@ -216,17 +285,20 @@ def membres(requete: Request):
 
 @app.put("/api/membres/{nom}", status_code=204)
 def changer_role(nom: str, saisie: NouveauRole, requete: Request):
-    comptes.changer_role(_moi(requete).structure_id, nom, saisie.role)
+    qui = comptes.changer_role(_moi(requete).structure_id, nom, saisie.role)
+    requete.state.action = f"a donné le rôle {saisie.role} à {qui}"
 
 
 @app.delete("/api/membres/{nom}", status_code=204)
 def retirer_membre(nom: str, requete: Request):
-    comptes.retirer_membre(_moi(requete).structure_id, nom)
+    requete.state.action = f"a retiré le membre {comptes.retirer_membre(_moi(requete).structure_id, nom)}"
 
 
 @app.post("/api/membres/invitations", status_code=201)
 def inviter(saisie: NouvelleInvitation, requete: Request):
-    return {"secret": comptes.inviter(_moi(requete).structure_id, saisie.pour, saisie.role)}
+    secret = comptes.inviter(_moi(requete).structure_id, saisie.pour, saisie.role)
+    requete.state.action = f"a invité {saisie.pour} comme {saisie.role}"
+    return {"secret": secret}
 
 
 @app.delete("/api/membres/invitations/{nom}", status_code=204)
@@ -378,6 +450,157 @@ def retirer_connexion(nom: str):
         supprimer_copies_inutiles({nom_brut(s, t) for s, tables in choix.items() for t in tables}, dwh)
 
 
+class Blocage(BaseModel):
+    bloque: bool
+
+
+@app.put("/api/membres/{nom}/acces", status_code=204)
+def bloquer_membre(nom: str, saisie: Blocage, requete: Request):
+    qui = comptes.bloquer_membre(_moi(requete).structure_id, nom, saisie.bloque)
+    requete.state.action = f"a {'suspendu' if saisie.bloque else 'rétabli'} l'accès de {qui}"
+
+
+@app.post("/api/membres/{nom}/lien", status_code=201)
+def lien_membre(nom: str, requete: Request):
+    qui, secret = comptes.creer_lien(_moi(requete).structure_id, nom)
+    requete.state.action = f"a créé un lien de nouveau mot de passe pour {qui}"
+    return {"secret": secret}
+
+
+# --- Administration de la structure ---------------------------------------------------------------
+
+
+@app.get("/api/administration/activite")
+def voir_activite(requete: Request, avant: int | None = None):
+    return gestion.lire_activite(_moi(requete).structure_id, avant)
+
+
+@app.get("/api/administration/utilisation")
+def voir_utilisation(requete: Request):
+    return gestion.utilisation(_moi(requete).structure_id, _moi(requete).espace)
+
+
+# --- Administration de la plateforme, par son concepteur ---------------------------------------------
+
+
+class Installation(comptes.Personne):
+    code: str = Field(default="", max_length=200)
+
+
+class Suppression(BaseModel):
+    mot_de_passe: str = Field(max_length=200)
+    nom: str = Field(max_length=100)
+
+
+def _session_plateforme(c: plateforme.Concepteur | None) -> dict:
+    return {"en_ligne": securite.en_ligne(), "installee": plateforme.installee(), "connecte": c is not None, "nom": c.nom if c else None, "email": c.email if c else None}
+
+
+def _ouvrir_plateforme(c: plateforme.Concepteur, code: int = 200) -> JSONResponse:
+    reponse = JSONResponse(_session_plateforme(c), status_code=code)
+    # Le cookie n'est envoyé qu'aux adresses de l'administration.
+    reponse.set_cookie(
+        securite.COOKIE_PLATEFORME, securite.creer_session(c.id, c.version), max_age=securite.DUREE_SESSION, httponly=True, secure=securite.en_ligne(),
+        samesite="strict", path=securite.PLATEFORME,
+    )
+    return reponse
+
+
+@app.get("/api/plateforme/session")
+def voir_session_plateforme(requete: Request):
+    return _session_plateforme(_concepteur(requete))
+
+
+@app.post("/api/plateforme/session")
+def ouvrir_plateforme(saisie: Identifiants):
+    c = plateforme.se_connecter(saisie.email, saisie.mot_de_passe)
+    if c is None:
+        raise HTTPException(401, "Adresse email ou mot de passe incorrect.")
+    gestion.noter(gestion.PLATEFORME, c.nom, "s'est connecté à l'administration")
+    return _ouvrir_plateforme(c)
+
+
+@app.delete("/api/plateforme/session")
+def fermer_plateforme():
+    reponse = JSONResponse(_session_plateforme(None))
+    reponse.delete_cookie(securite.COOKIE_PLATEFORME, path=securite.PLATEFORME, httponly=True, secure=securite.en_ligne(), samesite="strict")
+    return reponse
+
+
+@app.post("/api/plateforme/installation", status_code=201)
+def installer_plateforme(saisie: Installation):
+    c = plateforme.installer(saisie, saisie.code)
+    gestion.noter(gestion.PLATEFORME, c.nom, "a créé le compte de l'administration")
+    return _ouvrir_plateforme(c, 201)
+
+
+@app.put("/api/plateforme/mot-de-passe")
+def changer_mot_de_passe_plateforme(saisie: NouveauMotDePasse, requete: Request):
+    return _ouvrir_plateforme(plateforme.changer_mot_de_passe(requete.state.concepteur, saisie.ancien, saisie.nouveau))
+
+
+@app.get("/api/plateforme/apercu")
+def apercu_plateforme():
+    return plateforme.apercu()
+
+
+@app.get("/api/plateforme/structures")
+def structures_plateforme():
+    return plateforme.lister()
+
+
+@app.put("/api/plateforme/structures/{nom}", status_code=204)
+def suivre_structure(nom: str, saisie: gestion.Suivi, requete: Request):
+    libelle, avant = plateforme.espace_de(nom)[0], gestion.lire_suivi(nom)
+    gestion.enregistrer_suivi(nom, saisie)
+    if saisie.statut != avant.statut:
+        mot = {"active": "activé", "suspendue": "suspendu", "en_attente": "mis en attente"}[saisie.statut]
+        gestion.noter(nom, "Administration de la plateforme", f"a {mot} l'espace de la structure")
+        gestion.noter(gestion.PLATEFORME, requete.state.concepteur.nom, f"a {mot} l'espace de {libelle}")
+    else:
+        gestion.noter(gestion.PLATEFORME, requete.state.concepteur.nom, f"a modifié le suivi de {libelle}")
+
+
+@app.post("/api/plateforme/structures/{nom}/lien/{membre}", status_code=201)
+def lien_responsable(nom: str, membre: str, requete: Request):
+    qui, secret = comptes.creer_lien(nom, membre)
+    # La structure voit toujours ce que l'administration a fait chez elle.
+    gestion.noter(nom, "Administration de la plateforme", f"a créé un lien de nouveau mot de passe pour {qui}")
+    gestion.noter(gestion.PLATEFORME, requete.state.concepteur.nom, f"a créé un lien de nouveau mot de passe pour {qui}, de {plateforme.espace_de(nom)[0]}")
+    return {"secret": secret}
+
+
+@app.post("/api/plateforme/structures/{nom}/suppression", status_code=204)
+def effacer_structure(nom: str, saisie: Suppression, requete: Request):
+    libelle, espace = plateforme.espace_de(nom)
+    if saisie.nom.strip() != libelle:
+        raise ConfigError("Le nom saisi ne correspond pas à la structure.")
+    plateforme.verifier(requete.state.concepteur, saisie.mot_de_passe)
+    with dans_espace(espace):
+        verrou = prendre_verrou()
+        try:
+            comptes.effacer_structure(nom, espace)
+        finally:
+            verrou.release()
+    gestion.noter(gestion.PLATEFORME, requete.state.concepteur.nom, f"a supprimé la structure {libelle}")
+
+
+@app.get("/api/plateforme/reglages")
+def reglages_plateforme():
+    return gestion.lire_reglages()
+
+
+@app.put("/api/plateforme/reglages", status_code=204)
+def regler_plateforme(saisie: gestion.Reglages, requete: Request):
+    gestion.enregistrer_reglages(saisie)
+    gestion.noter(gestion.PLATEFORME, requete.state.concepteur.nom, "a modifié les réglages de la plateforme")
+
+
+@app.get("/api/plateforme/activite")
+def activite_plateforme(avant: int | None = None):
+    return gestion.lire_activite(gestion.PLATEFORME, avant)
+
+
 # --- Fichiers envoyés -----------------------------------------------------------------------------
 
 
@@ -396,6 +619,7 @@ async def envoyer_fichier(requete: Request, nom: str = Query(max_length=300)):
         contenu += morceau
         if len(contenu) > fichiers.MAX_TAILLE:
             raise ConfigError(f"Ce fichier dépasse {fichiers.MAX_TAILLE // 1024 // 1024} Mo.")
+    await run_in_threadpool(gestion.verifier_stockage, _moi(requete).structure_id, len(contenu))
     return await run_in_threadpool(_recevoir, nom, bytes(contenu))
 
 
@@ -505,6 +729,18 @@ def supprimer_modele(nom: str):
 def rapports():
     with lecture() as dwh:
         return metiers.lister_rapports(dwh)
+
+
+class Forme(BaseModel):
+    forme: Literal[exploration.FORMES] | None = None  # vide : revenir à la forme conseillée
+
+
+@app.put("/api/rapports/{nom}/forme", status_code=204)
+def choisir_forme(nom: str, saisie: Forme):
+    with ecriture() as dwh:
+        if not any(r.nom == nom for r in lire_recettes(dwh)):
+            raise HTTPException(404, "Cette table n'existe pas.")
+        exploration.enregistrer_forme(nom, saisie.forme, dwh)
 
 
 @app.get("/api/recettes")
@@ -625,18 +861,19 @@ def syncs():
 
 
 @app.post("/api/syncs", status_code=202)
-def lancer(mode: Literal["nouveautes", "complet", "construction"] = "nouveautes"):
+def lancer(requete: Request, mode: Literal["nouveautes", "complet", "construction"] = "nouveautes"):
     entrepot()
     verrou = prendre_verrou()
     # Le fil garde la structure de l'utilisateur qui a lancé la copie.
-    threading.Thread(target=copy_context().run, args=(synchroniser, mode, verrou)).start()
+    threading.Thread(target=copy_context().run, args=(synchroniser, mode, verrou, _moi(requete).structure_id)).start()
     return {"statut": "en_cours"}
 
 
 @app.get("/api/entrepot")
 def tables_construites():
     with lecture() as dwh:
-        return exploration.lister(dwh)
+        formes = exploration.lire_formes(dwh)
+        return [t | {"forme": formes.get(t["nom"])} for t in exploration.lister(dwh)]
 
 
 @app.get("/api/entrepot/{nom}/lignes")
@@ -649,6 +886,18 @@ def lignes(nom: str, debut: int = Query(0, ge=0), nombre: int = Query(10, ge=1, 
 def graphique(nom: str, axe: str, mesure: str | None = None, serie: str | None = None):
     with lecture() as dwh:
         return exploration.graphique(nom, axe, mesure, serie, dwh)
+
+
+@app.get("/api/entrepot/{nom}/nuage")
+def nuage(nom: str, x: str, y: str):
+    with lecture() as dwh:
+        return exploration.nuage(nom, x, y, dwh)
+
+
+@app.get("/api/entrepot/{nom}/repartition")
+def repartition(nom: str, colonne: str):
+    with lecture() as dwh:
+        return exploration.repartition(nom, colonne, dwh)
 
 
 # --- Interface web, quand elle a été construite (npm run build) -------------------------------------

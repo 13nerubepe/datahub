@@ -12,6 +12,9 @@ services:
       # Demandé par Render à la création, jamais écrit sur GitHub.
       - key: DWH_URL
         sync: false
+      # À recopier une seule fois dans la page /plateforme, pour créer le compte du concepteur.
+      - key: CODE_CONCEPTEUR
+        generateValue: true
       # Mettre 0 pour refuser la création de nouvelles structures.
       - key: DATAHUB_INSCRIPTIONS
         value: "1"

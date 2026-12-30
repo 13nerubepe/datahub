@@ -50,8 +50,8 @@ export const DataHubPreset = definePreset(Aura, {
 });
 
 /** Bleu, puis les trois métaux des niveaux de données. */
-const SERIES = ['#24508f', '#c89a3a', '#7f9fc9', '#a4683c', '#a3aebb'];
-const SERIES_SOMBRES = ['#6a96d6', '#d9ab4a', '#a9c2e6', '#bd7a49', '#7d8a9b'];
+const SERIES = ['#24508f', '#c89a3a', '#7f9fc9', '#a4683c', '#a3aebb', '#4d7a74'];
+const SERIES_SOMBRES = ['#6a96d6', '#d9ab4a', '#a9c2e6', '#bd7a49', '#7d8a9b', '#74aaa2'];
 
 export function chartColors(dark: boolean) {
     return dark ? { series: SERIES_SOMBRES, text: ARDOISE[400], grid: ARDOISE[700] } : { series: SERIES, text: ARDOISE[500], grid: ARDOISE[200] };

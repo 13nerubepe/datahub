@@ -24,14 +24,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from .config import COMPTES, PRINCIPAL, ConfigError, effacer_espace, ouvrir_espace
+from . import gestion
+from .config import PRINCIPAL, ConfigError, effacer_espace, ouvrir_espace
+from .gestion import base as _base
+from .gestion import maintenant as _maintenant
 from .metiers import secteur
-from .modele import invitation, structure, utilisateur
+from .modele import acces, activite, invitation, reinitialisation, structure, utilisateur
+from .modele import gestion as table_gestion
 from .securite import en_ligne, inscriptions_ouvertes
 
 Role = Literal["responsable", "editeur", "lecteur"]
 MIN_MOT_DE_PASSE = 10
 DUREE_INVITATION = timedelta(days=7)
+DUREE_LIEN = timedelta(days=2)
 MAX_LOGO = 200 * 1024
 IMAGES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "image/webp": b"RIFF"}
 
@@ -69,14 +74,7 @@ class Utilisateur:
     version: int
     structure_id: str
     espace: str
-
-
-def _maintenant() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
-def _base():
-    return ouvrir_espace(COMPTES)
+    statut: str  # de la structure
 
 
 def _identifiant() -> str:
@@ -168,17 +166,22 @@ def _oublier(cle: str) -> None:
 
 
 def _requete():
-    return select(utilisateur, structure.c.espace).join(structure, structure.c.id == utilisateur.c.structure_id)
+    return (
+        select(utilisateur, structure.c.espace, func.coalesce(table_gestion.c.statut, "active").label("statut"), func.coalesce(acces.c.bloque, False).label("bloque"))
+        .join(structure, structure.c.id == utilisateur.c.structure_id)
+        .outerjoin(table_gestion, table_gestion.c.structure_id == structure.c.id)
+        .outerjoin(acces, acces.c.utilisateur_id == utilisateur.c.id)
+    )
 
 
 def _personne(ligne) -> Utilisateur:
-    return Utilisateur(ligne.id, ligne.nom, ligne.email, ligne.role, ligne.version, ligne.structure_id, ligne.espace)
+    return Utilisateur(ligne.id, ligne.nom, ligne.email, ligne.role, ligne.version, ligne.structure_id, ligne.espace, ligne.statut)
 
 
 def lire_utilisateur(identifiant: str, version: int) -> Utilisateur | None:
     with _base().connect() as c:
         ligne = c.execute(_requete().where(utilisateur.c.id == identifiant, utilisateur.c.version == version)).first()
-    return _personne(ligne) if ligne else None
+    return _personne(ligne) if ligne and not ligne.bloque else None
 
 
 def se_connecter(email: str, mot_de_passe: str) -> Utilisateur | None:
@@ -190,7 +193,16 @@ def se_connecter(email: str, mot_de_passe: str) -> Utilisateur | None:
     if not _correct(mot_de_passe, ligne.mot_de_passe if ligne else _LEURRE) or not ligne:
         return None
     _oublier(f"connexion|{cle}")
+    if ligne.bloque:
+        raise ConfigError("Votre accès a été suspendu par le responsable de votre structure.")
+    _placer_acces(ligne.id, derniere_connexion=_maintenant())
     return _personne(ligne)
+
+
+def _placer_acces(identifiant: str, **valeurs) -> None:
+    with _base().begin() as c:
+        if not c.execute(update(acces).where(acces.c.utilisateur_id == identifiant).values(**valeurs)).rowcount:
+            c.execute(insert(acces).values(**{"utilisateur_id": identifiant, "bloque": False} | valeurs))
 
 
 def _ajouter(personne: Personne, structure_id: str, role: str, empreinte: str, c: Connection) -> str:
@@ -207,7 +219,8 @@ def _ajouter(personne: Personne, structure_id: str, role: str, empreinte: str, c
 
 def inscrire(saisie: Inscription) -> Utilisateur:
     """Crée une structure, son responsable et son entrepôt vide."""
-    if not inscriptions_ouvertes():
+    reglages = gestion.lire_reglages()
+    if not (inscriptions_ouvertes() and reglages.inscriptions):
         raise ConfigError("Les inscriptions sont fermées pour le moment.")
     s = _verifier_structure(saisie.structure)
     email = _email(saisie.email)
@@ -222,6 +235,9 @@ def inscrire(saisie: Inscription) -> Utilisateur:
         c.execute(insert(structure).values(id=structure_id, espace=espace, nom=s.nom, secteur=s.secteur, definition=s.model_dump_json(), creee_le=_maintenant()))
         identifiant = _ajouter(saisie, structure_id, "responsable", empreinte, c)
     ouvrir_espace(espace)
+    _placer_acces(identifiant, derniere_connexion=_maintenant())
+    if reglages.validation or reglages.offre_depart:
+        gestion.enregistrer_suivi(structure_id, gestion.Suivi(statut="en_attente" if reglages.validation else "active", offre=reglages.offre_depart))
     return lire_utilisateur(identifiant, 1)
 
 
@@ -240,7 +256,7 @@ def _verifier(u: Utilisateur, mot_de_passe: str) -> None:
     _oublier(f"verification|{u.id}")
 
 
-def _remplacer(identifiant: str, version: int, empreinte: str) -> Utilisateur:
+def _remplacer(identifiant: str, version: int, empreinte: str) -> Utilisateur | None:
     with _base().begin() as c:
         c.execute(update(utilisateur).where(utilisateur.c.id == identifiant).values(mot_de_passe=empreinte, version=version + 1))
     return lire_utilisateur(identifiant, version + 1)
@@ -269,11 +285,18 @@ def modifier_structure(identifiant: str, saisie: Structure) -> None:
 def supprimer_structure(u: Utilisateur, mot_de_passe: str) -> None:
     """Efface l'entrepôt, les comptes et les invitations. Rien n'est récupérable ensuite."""
     _verifier(u, mot_de_passe)
-    effacer_espace(u.espace)
+    effacer_structure(u.structure_id, u.espace)
+
+
+def effacer_structure(structure_id: str, espace: str) -> None:
+    effacer_espace(espace)
+    siens = select(utilisateur.c.id).where(utilisateur.c.structure_id == structure_id)
     with _base().begin() as c:
-        c.execute(delete(invitation).where(invitation.c.structure_id == u.structure_id))
-        c.execute(delete(utilisateur).where(utilisateur.c.structure_id == u.structure_id))
-        c.execute(delete(structure).where(structure.c.id == u.structure_id))
+        c.execute(delete(reinitialisation).where(reinitialisation.c.utilisateur_id.in_(siens)))
+        c.execute(delete(acces).where(acces.c.utilisateur_id.in_(siens)))
+        for table in (invitation, activite, table_gestion, utilisateur):
+            c.execute(delete(table).where(table.c.structure_id == structure_id))
+        c.execute(delete(structure).where(structure.c.id == structure_id))
 
 
 # --- Membres et invitations -----------------------------------------------------------------------
@@ -282,32 +305,94 @@ def supprimer_structure(u: Utilisateur, mot_de_passe: str) -> None:
 def lister_membres(structure_id: str) -> dict:
     with _base().connect() as c:
         membres = c.execute(
-            select(utilisateur.c.id, utilisateur.c.nom, utilisateur.c.email, utilisateur.c.role).where(utilisateur.c.structure_id == structure_id).order_by(utilisateur.c.cree_le)
+            select(utilisateur.c.id, utilisateur.c.nom, utilisateur.c.email, utilisateur.c.role, func.coalesce(acces.c.bloque, False).label("bloque"), acces.c.derniere_connexion)
+            .outerjoin(acces, acces.c.utilisateur_id == utilisateur.c.id)
+            .where(utilisateur.c.structure_id == structure_id).order_by(utilisateur.c.cree_le)
         ).mappings().all()
         attentes = c.execute(
             select(invitation.c.id, invitation.c.pour, invitation.c.role, invitation.c.expire_le)
             .where(invitation.c.structure_id == structure_id, invitation.c.expire_le > _maintenant()).order_by(invitation.c.expire_le)
         ).mappings().all()
-    return {"membres": [dict(m) for m in membres], "invitations": [{**i, "expire_le": i["expire_le"].replace(tzinfo=UTC)} for i in attentes]}
+    return {"membres": [{**m, "bloque": bool(m["bloque"]), "derniere_connexion": m["derniere_connexion"] and m["derniere_connexion"].replace(tzinfo=UTC)} for m in membres], "invitations": [{**i, "expire_le": i["expire_le"].replace(tzinfo=UTC)} for i in attentes]}
 
 
 def _garder_un_responsable(structure_id: str, c: Connection) -> None:
-    if not c.scalar(select(func.count()).where(utilisateur.c.structure_id == structure_id, utilisateur.c.role == "responsable")):
+    actifs = (
+        select(func.count()).select_from(utilisateur.outerjoin(acces, acces.c.utilisateur_id == utilisateur.c.id))
+        .where(utilisateur.c.structure_id == structure_id, utilisateur.c.role == "responsable", func.coalesce(acces.c.bloque, False).is_(False))
+    )
+    if not c.scalar(actifs):
         raise ConfigError("La structure doit garder au moins un responsable.")
 
 
-def changer_role(structure_id: str, membre: str, role: Role) -> None:
+def changer_role(structure_id: str, membre: str, role: Role) -> str:
     with _base().begin() as c:
         if not c.execute(update(utilisateur).where(utilisateur.c.id == membre, utilisateur.c.structure_id == structure_id).values(role=role)).rowcount:
             raise ConfigError("Ce membre n'existe pas.")
         _garder_un_responsable(structure_id, c)
+        return _nom_du_membre(structure_id, membre, c)
 
 
-def retirer_membre(structure_id: str, membre: str) -> None:
+def _nom_du_membre(structure_id: str, membre: str, c: Connection) -> str:
+    nom = c.scalar(select(utilisateur.c.nom).where(utilisateur.c.id == membre, utilisateur.c.structure_id == structure_id))
+    if nom is None:
+        raise ConfigError("Ce membre n'existe pas.")
+    return nom
+
+
+def bloquer_membre(structure_id: str, membre: str, bloque: bool) -> str:
+    """Suspend ou rétablit un accès, sans perdre le compte. Une session ouverte se ferme aussitôt."""
     with _base().begin() as c:
+        nom = _nom_du_membre(structure_id, membre, c)
+        if not c.execute(update(acces).where(acces.c.utilisateur_id == membre).values(bloque=bloque)).rowcount:
+            c.execute(insert(acces).values(utilisateur_id=membre, bloque=bloque))
+        _garder_un_responsable(structure_id, c)
+    return nom
+
+
+def creer_lien(structure_id: str, membre: str) -> tuple[str, str]:
+    """Lien pour choisir un nouveau mot de passe. Renvoie le nom de la personne et le secret, montré une seule fois."""
+    secret = secrets.token_urlsafe(24)
+    with _base().begin() as c:
+        nom = _nom_du_membre(structure_id, membre, c)
+        c.execute(delete(reinitialisation).where((reinitialisation.c.utilisateur_id == membre) | (reinitialisation.c.expire_le < _maintenant())))
+        c.execute(insert(reinitialisation).values(empreinte=hashlib.sha256(secret.encode()).hexdigest(), utilisateur_id=membre, expire_le=_maintenant() + DUREE_LIEN))
+    return nom, secret
+
+
+def lire_lien(secret: str):
+    with _base().connect() as c:
+        ligne = c.execute(
+            select(utilisateur).join(reinitialisation, reinitialisation.c.utilisateur_id == utilisateur.c.id)
+            .where(reinitialisation.c.empreinte == hashlib.sha256(secret.encode()).hexdigest(), reinitialisation.c.expire_le > _maintenant())
+        ).first()
+    if ligne is None:
+        raise ConfigError("Ce lien n'est plus valable. Demandez-en un nouveau.")
+    return ligne
+
+
+def utiliser_lien(secret: str, nouveau: str) -> Utilisateur:
+    ligne = lire_lien(secret)
+    empreinte = _empreinte(nouveau, ligne.email, ligne.nom)
+    with _base().begin() as c:
+        if not c.execute(delete(reinitialisation).where(reinitialisation.c.empreinte == hashlib.sha256(secret.encode()).hexdigest())).rowcount:
+            raise ConfigError("Ce lien vient d'être utilisé.")
+    _oublier(f"connexion|{ligne.email}")
+    u = _remplacer(ligne.id, ligne.version, empreinte)
+    if u is None:
+        raise ConfigError("Mot de passe changé, mais votre accès est suspendu. Voyez votre responsable.")
+    return u
+
+
+def retirer_membre(structure_id: str, membre: str) -> str:
+    with _base().begin() as c:
+        nom = _nom_du_membre(structure_id, membre, c)
+        c.execute(delete(acces).where(acces.c.utilisateur_id == membre))
+        c.execute(delete(reinitialisation).where(reinitialisation.c.utilisateur_id == membre))
         if not c.execute(delete(utilisateur).where(utilisateur.c.id == membre, utilisateur.c.structure_id == structure_id)).rowcount:
             raise ConfigError("Ce membre n'existe pas.")
         _garder_un_responsable(structure_id, c)
+    return nom
 
 
 def inviter(structure_id: str, pour: str, role: Role) -> str:
@@ -317,6 +402,7 @@ def inviter(structure_id: str, pour: str, role: Role) -> str:
         c.execute(delete(invitation).where(invitation.c.expire_le < _maintenant()))
         if c.scalar(select(func.count()).where(invitation.c.structure_id == structure_id)) >= 50:
             raise ConfigError("Trop d'invitations en attente. Annulez-en quelques-unes.")
+        gestion.verifier_membres(structure_id, c)
         c.execute(insert(invitation).values(
             id=_identifiant(), empreinte=hashlib.sha256(secret.encode()).hexdigest(), structure_id=structure_id, role=role,
             pour=" ".join(pour.split())[:200], expire_le=_maintenant() + DUREE_INVITATION,
@@ -355,6 +441,7 @@ def accepter(secret: str, personne: Personne) -> Utilisateur:
         if not c.execute(delete(invitation).where(invitation.c.id == ligne.id)).rowcount:
             raise ConfigError("Ce lien vient d'être utilisé.")
         identifiant = _ajouter(personne, ligne.structure_id, ligne.role, empreinte, c)
+    _placer_acces(identifiant, derniere_connexion=_maintenant())
     return lire_utilisateur(identifiant, 1)
 
 

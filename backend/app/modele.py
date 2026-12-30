@@ -1,6 +1,6 @@
 """Tables techniques de DataHub. Les données sont dans bronze_* (copies), silver_* (nettoyées) et gold_* (résumées)."""
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table, Text
 
 technique = MetaData()
 
@@ -53,6 +53,12 @@ modele_metier = Table(
     Column("fiche", String(40), primary_key=True),
     Column("definition", Text, nullable=False),  # JSON : voir metiers.OrigineFiche
 )
+# Forme de graphique choisie par la structure pour une table, à la place de la forme conseillée.
+forme = Table(
+    "forme_graphique", technique,
+    Column("nom", String(63), primary_key=True),
+    Column("forme", String(30), nullable=False),
+)
 # Fichiers envoyés depuis le navigateur. Ils sont dans l'entrepôt, donc jamais mélangés entre structures.
 fichier = Table(
     "fichier", technique,
@@ -95,4 +101,49 @@ invitation = Table(
     Column("role", String(12), nullable=False),
     Column("pour", String(200), nullable=False),
     Column("expire_le", DateTime, nullable=False),
+)
+# Suivi d'une structure par le concepteur. Sans ligne ici, la structure est active et sans offre.
+gestion = Table(
+    "gestion", comptes,
+    Column("structure_id", String(12), ForeignKey("structure.id"), primary_key=True),
+    Column("statut", String(12), nullable=False),  # active, en_attente, suspendue
+    Column("motif", Text, nullable=False),  # montré à la structure
+    Column("offre", String(60), nullable=False),
+    Column("echeance", String(10), nullable=False),  # AAAA-MM-JJ, ou vide
+    Column("note", Text, nullable=False),  # visible du concepteur seulement
+)
+# Sans ligne ici, le compte est actif et ne s'est pas encore connecté depuis l'ajout de cette table.
+acces = Table(
+    "acces", comptes,
+    Column("utilisateur_id", String(12), ForeignKey("utilisateur.id"), primary_key=True),
+    Column("bloque", Boolean, nullable=False),
+    Column("derniere_connexion", DateTime),
+)
+# Liens pour choisir un nouveau mot de passe.
+reinitialisation = Table(
+    "reinitialisation", comptes,
+    Column("empreinte", String(64), primary_key=True),
+    Column("utilisateur_id", String(12), ForeignKey("utilisateur.id"), nullable=False),
+    Column("expire_le", DateTime, nullable=False),
+)
+activite = Table(
+    "activite", comptes,
+    Column("id", Integer, primary_key=True),
+    Column("structure_id", String(12), nullable=False, index=True),  # « plateforme » : action du concepteur
+    Column("quand", DateTime, nullable=False),
+    Column("auteur", String(100), nullable=False),
+    Column("action", Text, nullable=False),
+)
+concepteur = Table(
+    "concepteur", comptes,
+    Column("id", String(12), primary_key=True),
+    Column("nom", String(100), nullable=False),
+    Column("email", String(200), nullable=False, unique=True),
+    Column("mot_de_passe", String(200), nullable=False),
+    Column("version", Integer, nullable=False),
+)
+reglage = Table(
+    "reglage", comptes,
+    Column("id", Integer, primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : voir gestion.Reglages
 )

@@ -8,14 +8,15 @@ import { ChartModule } from 'primeng/chart';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
-import { chartOptions, toChart } from '@/app/core/chart';
 import { SessionService } from '@/app/core/session.service';
 import { apiError, BuiltTable, ChartData, WarehouseApi } from '@/app/core/warehouse.api';
+import { chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
+import { ChartView } from './chart-view';
 import { LevelMark } from '@/app/layout/component/level-mark';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, LevelMark, MessageModule, SelectModule, TableModule, DecimalPipe],
+    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, ChartView, LevelMark, MessageModule, SelectModule, TableModule, DecimalPipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Data warehouse</h1>
@@ -53,11 +54,19 @@ import { LevelMark } from '@/app/layout/component/level-mark';
                     <span>réparti par</span>
                     <p-select [options]="splits()" optionLabel="label" optionValue="value" [ngModel]="split()" (ngModelChange)="split.set($event)" ariaLabel="Répartition" />
                 </div>
-                @if (chart(); as c) {
-                    <div class="text-muted-color">{{ measure() ? 'Total de ' + measure() : 'Nombre de lignes' }}</div>
-                    <div class="text-2xl font-semibold tabular-nums mb-4">{{ c.total | number: '1.0-2' }}</div>
-                    <p-chart type="bar" [data]="chartData()" [options]="chartOptions()" height="22rem" />
-                    <p class="text-sm text-muted-color mt-3 mb-0">{{ c.par_mois ? 'Dates regroupées par mois, 36 derniers mois au plus.' : 'Les 12 plus grandes valeurs au plus.' }}</p>
+                @if (cloud(); as c) {
+                    <p class="text-muted-color mb-4">Un point par ligne : {{ measure() }} selon {{ axis() }}. {{ c.points.length < c.lignes ? 'Seules 2 000 lignes sont montrées.' : '' }}</p>
+                    <p-chart type="scatter" [data]="cloudData()" [options]="cloudOptions()" height="22rem" ariaLabel="Nuage de points" />
+                } @else if (chart(); as c) {
+                    <app-chart-view [data]="c" [measure]="measure()" height="22rem" [saved]="axis() === start().axis && measure() === start().measure && !split() ? t.forme : null" (changed)="saveShape(t, $event)">
+                        <div class="text-muted-color">{{ measure() && !c.ordonne ? 'Total de ' + measure() : 'Nombre de lignes' }}</div>
+                        @if (c.additif) {
+                            <div class="text-2xl font-semibold tabular-nums">{{ c.total | number: '1.0-2' }}</div>
+                        }
+                    </app-chart-view>
+                    <p class="text-sm text-muted-color mt-3 mb-0">
+                        {{ c.ordonne ? 'Nombre de lignes par tranche de valeurs.' : c.par_mois ? 'Dates regroupées par mois, 36 derniers mois au plus.' : c.complet ? '' : 'Les 12 plus grandes valeurs.' }}
+                    </p>
                 }
             </div>
 
@@ -105,6 +114,7 @@ export class Warehouse {
     split = signal<string | null>(null);
     first = signal(0);
     chart = signal<ChartData | null>(null);
+    cloud = signal<{ points: [number, number][]; lignes: number } | null>(null);
     rows = signal<Record<string, string | number | null>[]>([]);
 
     current = computed(() => this.tables().find((t) => t.nom === this.table()) ?? this.tables().find((t) => t.colonnes.some((c) => c.type === 'nombre')) ?? this.tables()[0]);
@@ -118,13 +128,32 @@ export class Warehouse {
             .map((c) => ({ label: c, value: c }))
     ]);
 
-    chartData = computed(() => {
-        const c = this.chart();
-        if (!c) return undefined;
-        return toChart(c, this.measure(), this.layout.isDarkTheme());
+    /** Axe et mesure en nombres : un nuage de points montre s'ils évoluent ensemble. */
+    cloudData = computed(() => ({ datasets: [{ data: this.cloud()!.points.map(([x, y]) => ({ x, y })), backgroundColor: `${chartColors(this.layout.isDarkTheme()).series[0]}99`, pointRadius: 3 }] }));
+    cloudOptions = computed(() => {
+        const { text, grid } = chartColors(this.layout.isDarkTheme());
+        const scale = (title: string) => ({ title: { display: true, text: title, color: text }, ticks: { color: text, maxTicksLimit: 7 }, grid: { color: grid } });
+        return { maintainAspectRatio: false, animation: false, locale: 'fr', plugins: { legend: { display: false } }, scales: { x: scale(this.axis()), y: scale(this.measure() ?? '') } };
     });
 
-    chartOptions = computed(() => chartOptions(this.chart(), this.layout.isDarkTheme()));
+    /** Réglages de départ d'une table : ceux de la page de la structure, pour partager la même forme. */
+    start = computed(() => {
+        const t = this.current();
+        if (!t) return { axis: '', measure: null as string | null };
+        const report = t.nom.startsWith('rapport_');
+        const numbers = t.colonnes.filter((c) => c.type === 'nombre');
+        return {
+            axis: (t.colonnes.find((c) => c.type === 'date') ?? t.colonnes.find((c) => c.type === 'texte') ?? t.colonnes[0]).nom,
+            measure: (report ? numbers[0] : numbers.at(-1))?.nom ?? null
+        };
+    });
+
+    saveShape(t: BuiltTable, shape: string | null) {
+        const { axis, measure } = this.start();
+        if (!this.session.canEdit() || this.axis() !== axis || this.measure() !== measure || this.split()) return;
+        t.forme = shape;
+        this.api.saveShape(t.nom, shape).subscribe({ error: (e) => this.error.set(apiError(e)) });
+    }
 
     constructor() {
         firstValueFrom(this.api.tables())
@@ -141,8 +170,9 @@ export class Warehouse {
             untracked(() => {
                 this.chart.set(null);
                 this.first.set(0);
-                this.axis.set((t.colonnes.find((c) => c.type === 'date') ?? t.colonnes.find((c) => c.type === 'texte') ?? t.colonnes[0]).nom);
-                this.measure.set(t.colonnes.filter((c) => c.type === 'nombre').at(-1)?.nom ?? null);
+                this.cloud.set(null);
+                this.axis.set(this.start().axis);
+                this.measure.set(this.start().measure);
                 this.split.set(null);
             });
         });
@@ -153,7 +183,19 @@ export class Warehouse {
             const measure = this.measure();
             const split = this.split();
             if (!t || !t.colonnes.some((c) => c.nom === axis)) return;
-            const request = this.api.chart(t.nom, axis, measure, split === axis ? null : split).subscribe({ next: (c) => this.chart.set(c), error: (e) => this.error.set(apiError(e)) });
+            const fail = (e: unknown) => this.error.set(apiError(e));
+            const numeric = t.colonnes.find((c) => c.nom === axis)!.type === 'nombre' && (!split || split === axis);
+            if (numeric && measure && measure !== axis) {
+                const request = this.api.scatter(t.nom, axis, measure).subscribe({ next: (c) => this.cloud.set(c), error: fail });
+                return onCleanup(() => request.unsubscribe());
+            }
+            const request = (numeric ? this.api.histogram(t.nom, axis) : this.api.chart(t.nom, axis, measure, split === axis ? null : split)).subscribe({
+                next: (c) => {
+                    this.cloud.set(null);
+                    this.chart.set(c);
+                },
+                error: fail
+            });
             onCleanup(() => request.unsubscribe());
         });
 

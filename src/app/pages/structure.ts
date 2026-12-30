@@ -6,13 +6,14 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
-import { Members, Role, ROLES, SessionService, StructureInfo } from '@/app/core/session.service';
+import { Activity, Members, Role, ROLES, SessionService, StructureInfo, Usage } from '@/app/core/session.service';
 import { apiError } from '@/app/core/warehouse.api';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
+import { ActivityList } from './activity-list';
 import { StructureForm } from './structure-form';
 
 @Component({
-    imports: [FormsModule, ButtonModule, InputTextModule, MessageModule, SelectModule, StructureBadge, StructureForm, DatePipe],
+    imports: [ActivityList, FormsModule, ButtonModule, InputTextModule, MessageModule, SelectModule, StructureBadge, StructureForm, DatePipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">{{ service.isManager() ? 'Ma structure' : 'Mon compte' }}</h1>
@@ -52,9 +53,14 @@ import { StructureForm } from './structure-form';
                         <span class="grow min-w-48">
                             <span class="block font-medium">{{ m.nom }}{{ m.id === service.user()?.id ? ' (vous)' : '' }}</span>
                             <span class="block text-sm text-muted-color break-all">{{ m.email }}</span>
+                            <span class="block text-sm text-muted-color">{{ m.bloque ? 'Accès suspendu' : m.derniere_connexion ? 'Dernière connexion le ' + (m.derniere_connexion | date: "d MMMM 'à' HH:mm") : 'Pas encore reconnecté' }}</span>
                         </span>
                         <p-select [options]="roles" optionLabel="label" optionValue="value" [ngModel]="m.role" (ngModelChange)="run(service.setRole(m.id, $event))" size="small" styleClass="w-40" [ariaLabel]="'Rôle de ' + m.nom" />
-                        <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Retirer ' + m.nom" [disabled]="m.id === service.user()?.id" (onClick)="remove(m)" />
+                        @if (m.id !== service.user()?.id) {
+                            <p-button label="Lien de mot de passe" severity="secondary" [text]="true" size="small" (onClick)="reset(m)" />
+                            <p-button [label]="m.bloque ? 'Rétablir' : 'Suspendre'" severity="secondary" [text]="true" size="small" (onClick)="run(service.blockMember(m.id, !m.bloque))" />
+                            <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Retirer ' + m.nom" (onClick)="remove(m)" />
+                        }
                     </div>
                 }
                 @for (i of members()?.invitations; track i.id) {
@@ -82,11 +88,42 @@ import { StructureForm } from './structure-form';
                 </form>
                 <p class="text-sm text-muted-color mt-2">{{ help(role) }}.</p>
                 @if (link()) {
-                    <p-message severity="success" styleClass="mt-4">Envoyez ce lien à la personne, par exemple par WhatsApp. Il sert une seule fois, pendant 7 jours.</p-message>
+                    <p-message severity="success" styleClass="mt-4">{{ linkHelp() }}</p-message>
                     <div class="flex flex-wrap gap-2 mt-3">
                         <input pInputText readonly class="grow min-w-48" aria-label="Lien d'invitation" [value]="link()" #field (focus)="field.select()" />
                         <p-button [label]="copied() ? 'Copié' : 'Copier'" [icon]="copied() ? 'pi pi-check' : 'pi pi-copy'" severity="secondary" [outlined]="true" (onClick)="copy(field)" />
                     </div>
+                }
+            </div>
+        }
+
+        @if (service.isManager()) {
+            @if (usage(); as u) {
+                <div class="card">
+                    <h2 class="text-xl font-semibold mb-1">Offre et utilisation</h2>
+                    <p class="text-muted-color mb-5">{{ u.offre ? u.offre.nom + (u.offre.prix ? ', ' + u.offre.prix : '') : 'Aucune limite pour le moment' }}{{ u.echeance ? ". Valable jusqu'au " + (u.echeance | date: 'd MMMM y') : '' }}</p>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        @for (g of gauges(u); track g.label) {
+                            <div>
+                                <div class="text-muted-color">{{ g.label }}</div>
+                                <div class="font-semibold text-xl tabular-nums">{{ g.text }}</div>
+                                @if (g.share !== null) {
+                                    <div class="gauge" [class.full]="g.share >= 90"><span [style.width.%]="g.share"></span></div>
+                                }
+                            </div>
+                        }
+                    </div>
+                    @if (u.contact) {
+                        <p class="text-muted-color mt-5">Une question sur votre offre ? Contactez {{ u.contact }}.</p>
+                    }
+                </div>
+            }
+            <div class="card">
+                <h2 class="text-xl font-semibold mb-1">Activité</h2>
+                <p class="text-muted-color mb-4">Qui a fait quoi dans votre espace, sur un an.</p>
+                <app-activity-list [items]="activity()" />
+                @if (activity().length && activity().length % 50 === 0) {
+                    <p-button label="Voir plus ancien" severity="secondary" [text]="true" styleClass="mt-3" (onClick)="older()" />
                 }
             </div>
         }
@@ -141,6 +178,10 @@ export class StructurePage {
     fresh = '';
     confirmation = '';
 
+    linkHelp = signal('');
+    usage = signal<Usage | null>(null);
+    activity = signal<Activity[]>([]);
+
     label = (r: Role) => ROLES.find((x) => x.value === r)!.label;
     help = (r: Role) => ROLES.find((x) => x.value === r)!.help;
 
@@ -151,12 +192,34 @@ export class StructurePage {
     private async load() {
         if (!this.service.isManager()) return;
         try {
-            const [structure, members] = await Promise.all([this.service.readStructure(), this.service.members()]);
+            const [structure, members, usage, activity] = await Promise.all([this.service.readStructure(), this.service.members(), this.service.usage(), this.service.activity()]);
+            this.usage.set(usage);
+            this.activity.set(activity);
             this.structure.set(structure);
             this.members.set(members);
         } catch (e) {
             this.error.set(apiError(e));
         }
+    }
+
+    async older() {
+        try {
+            const more = await this.service.activity(this.activity().at(-1)!.id);
+            this.activity.update((all) => [...all, ...more]);
+        } catch (e) {
+            this.error.set(apiError(e));
+        }
+    }
+
+    gauges(u: Usage) {
+        const mo = u.octets / 1024 / 1024;
+        const limit = (used: number, max: number | null | undefined) => (max ? Math.min(100, (used / max) * 100) : null);
+        const n = (v: number) => v.toLocaleString('fr', { maximumFractionDigits: v < 10 ? 1 : 0 });
+        return [
+            { label: 'Espace occupé', text: `${n(mo)} Mo${u.offre?.stockage ? ` sur ${n(u.offre.stockage)}` : ''}`, share: limit(mo, u.offre?.stockage) },
+            { label: 'Membres', text: `${u.membres}${u.offre?.membres ? ` sur ${u.offre.membres}` : ''}`, share: limit(u.membres, u.offre?.membres) },
+            { label: 'Tables Bronze, Silver et Gold', text: `${u.tables.bronze}, ${u.tables.silver} et ${u.tables.gold}`, share: null }
+        ];
     }
 
     private fail(e: unknown) {
@@ -202,6 +265,7 @@ export class StructurePage {
             this.fail(e);
         }
         this.members.set(await this.service.members().catch(() => this.members()));
+        this.activity.set(await this.service.activity().catch(() => this.activity()));
     }
 
     remove(m: Members['membres'][number]) {
@@ -216,11 +280,23 @@ export class StructurePage {
         });
     }
 
+    async reset(m: Members['membres'][number]) {
+        this.link.set('');
+        this.copied.set(false);
+        await this.run(
+            this.service.resetLink(m.id).then(({ secret }) => {
+                this.linkHelp.set(`Envoyez ce lien à ${m.nom}, et à personne d'autre : il permet de choisir un nouveau mot de passe. Il sert une seule fois, pendant 2 jours.`);
+                this.link.set(`${window.location.origin}/nouveau-mot-de-passe/${secret}`);
+            })
+        );
+    }
+
     async invite() {
         this.link.set('');
         this.copied.set(false);
         await this.run(
             this.service.invite(this.who, this.role).then(({ secret }) => {
+                this.linkHelp.set('Envoyez ce lien à la personne, par exemple par WhatsApp. Il sert une seule fois, pendant 7 jours.');
                 this.link.set(`${window.location.origin}/invitation/${secret}`);
                 this.who = '';
             })

@@ -133,6 +133,7 @@ export interface BuiltTable {
     niveau: Level;
     colonnes: { nom: string; type: TargetType }[];
     lignes: number;
+    forme: string | null;
 }
 
 export interface AssistantSettings {
@@ -150,6 +151,12 @@ export interface Proposal {
 export interface ChartData {
     total: number;
     par_mois: boolean;
+    /** Faux pour des moyennes ou des nombres de personnes distinctes : leur somme n'a pas de sens. */
+    additif: boolean;
+    /** Faux si seules les plus grandes catégories sont renvoyées. */
+    complet: boolean;
+    /** Vrai pour des tranches de valeurs, à garder dans l'ordre. */
+    ordonne?: boolean;
     libelles: string[];
     series: { nom: string | null; valeurs: number[] }[];
 }
@@ -163,6 +170,7 @@ export interface Report {
     serie: string | null;
     mesure: string;
     total: boolean;
+    forme: string | null;
 }
 
 export interface ModelOrigin {
@@ -212,6 +220,9 @@ export class WarehouseApi {
     deleteFile = (nom: string) => this.http.delete('/api/fichiers', { ...this.options, params: { nom } });
 
     reports = () => this.http.get<Report[]>('/api/rapports');
+    saveShape = (nom: string, forme: string | null) => this.http.put(`/api/rapports/${nom}/forme`, { forme }, this.options);
+    scatter = (nom: string, x: string, y: string) => this.http.get<{ points: [number, number][]; lignes: number }>(`/api/entrepot/${nom}/nuage`, { params: { x, y } });
+    histogram = (nom: string, colonne: string) => this.http.get<ChartData>(`/api/entrepot/${nom}/repartition`, { params: { colonne } });
     models = () => this.http.get<Models>('/api/modeles');
     recognise = (model: string, table: string) => this.http.post<Record<string, string>>(`/api/modeles/${model}/reconnaissance`, { table }, this.options);
     previewModel = (model: string, origines: ModelOrigin[]) => this.http.post<Preview>(`/api/modeles/${model}/apercu`, { origines }, this.options);

@@ -8,11 +8,12 @@ import { SessionService } from '@/app/core/session.service';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Models, Report, WarehouseApi } from '@/app/core/warehouse.api';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
+import { RecentImports } from './recent-imports';
 import { ReportCard } from './report-card';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [RouterLink, ButtonModule, MessageModule, ReportCard, StructureBadge, DatePipe],
+    imports: [RouterLink, ButtonModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -94,6 +95,8 @@ import { ReportCard } from './report-card';
                 </div>
             </div>
         }
+
+        <app-recent-imports />
     `
 })
 export class Dashboard {

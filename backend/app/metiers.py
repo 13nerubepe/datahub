@@ -17,6 +17,7 @@ from sqlalchemy import Connection, delete, insert, inspect, select
 from .config import ConfigError
 from .EDA import Recette, enregistrer_recette, lire_recettes, supprimer_recette
 from .extraction import nom_brut
+from .exploration import lire_formes
 from .modele import modele_metier
 from .selections import lire_selection
 
@@ -194,7 +195,7 @@ def supprimer_fiche(f: dict, dwh: Connection) -> None:
 
 def lister_rapports(dwh: Connection) -> list[dict]:
     """Rapports construits, dans l'ordre du catalogue, avec ce qu'il faut pour tracer leur graphique."""
-    recettes = {r.nom: r for r in lire_recettes(dwh)}
+    recettes, formes = {r.nom: r for r in lire_recettes(dwh)}, lire_formes(dwh)
     inspecteur, resultat = inspect(dwh), []
     for identifiant in lire_fiches(dwh):
         f = fiche(identifiant)
@@ -208,6 +209,6 @@ def lister_rapports(dwh: Connection) -> list[dict]:
                 continue
             resultat.append({
                 "nom": nom, "titre": r["titre"], "fiche": f["titre"], "axe": axes[0].nom, "serie": axes[1].nom if len(axes) > 1 else None,
-                "mesure": mesures[0].nom, "total": mesures[0].agregat in ("somme", "nombre"),
+                "mesure": mesures[0].nom, "total": mesures[0].agregat in ("somme", "nombre"), "forme": formes.get(nom),
             })
     return resultat

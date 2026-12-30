@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
+import { SessionService } from '@/app/core/session.service';
 import { AppTopbar } from './app.topbar';
 import { AppSidebar } from './app.sidebar';
 import { LayoutService } from '@/app/layout/service/layout.service';
@@ -14,6 +15,9 @@ import { LayoutService } from '@/app/layout/service/layout.service';
         <app-sidebar></app-sidebar>
         <div class="layout-main-container">
             <div class="layout-main">
+                @if (session.session()?.annonce; as annonce) {
+                    <p class="announcement"><i class="pi pi-info-circle"></i>{{ annonce }}</p>
+                }
                 <router-outlet></router-outlet>
             </div>
         </div>
@@ -22,6 +26,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
 })
 export class AppLayout {
     layoutService = inject(LayoutService);
+    session = inject(SessionService);
 
     constructor() {
         effect(() => {

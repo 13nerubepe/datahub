@@ -1,0 +1,69 @@
+/* Administration de la plateforme : barre horizontale, pour la distinguer de l'espace des structures. */
+.platform-inner {
+    max-width: 88rem;
+    margin: 0 auto;
+    padding: 0 2rem;
+
+    @media (max-width: 767px) {
+        padding: 0 1rem;
+    }
+}
+
+.platform-main {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+.platform-bar {
+    background: var(--nav-background);
+    color: #ffffff;
+    border-bottom: 3px solid var(--metal-gold);
+
+    .platform-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        padding-top: 0.7rem;
+        padding-bottom: 0.7rem;
+    }
+
+    button {
+        padding: 0.6rem 0.9rem;
+        border-radius: var(--content-border-radius);
+        color: var(--nav-text);
+        cursor: pointer;
+
+        &:hover {
+            background: var(--nav-hover);
+            color: #ffffff;
+        }
+
+        &.active {
+            background: var(--nav-active);
+            color: #ffffff;
+            font-weight: 600;
+        }
+
+        &:focus-visible {
+            outline: 2px solid #ffffff;
+        }
+    }
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.9rem 1.5rem;
+    margin: 0;
+
+    dt {
+        color: var(--text-color-secondary);
+        font-size: 0.93rem;
+    }
+
+    dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+}

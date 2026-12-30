@@ -15,6 +15,10 @@ export interface Session {
     en_ligne: boolean;
     inscriptions: boolean;
     connecte: boolean;
+    statut?: 'active' | 'en_attente' | 'suspendue';
+    motif?: string;
+    annonce?: string;
+    contact?: string;
     utilisateur?: { id: string; nom: string; email: string; role: Role };
     structure?: { nom: string; secteur: string; secteur_libelle: string; precision: string; ville: string; pays: string; logo: string | null; espace: string };
 }
@@ -47,8 +51,32 @@ export interface Person {
 }
 
 export interface Members {
-    membres: { id: string; nom: string; email: string; role: Role }[];
+    membres: { id: string; nom: string; email: string; role: Role; bloque: boolean; derniere_connexion: string | null }[];
     invitations: { id: string; pour: string; role: Role; expire_le: string }[];
+}
+
+export interface Activity {
+    id: number;
+    quand: string;
+    auteur: string;
+    action: string;
+}
+
+export interface Offer {
+    nom: string;
+    prix: string;
+    /** Vide : sans limite. */
+    membres: number | null;
+    stockage: number | null;
+}
+
+export interface Usage {
+    octets: number;
+    membres: number;
+    echeance: string;
+    contact: string;
+    tables: { bronze: number; silver: number; gold: number };
+    offre: Offer | null;
 }
 
 export const emptyStructure = (): StructureInfo => ({ nom: '', secteur: '', precision: '', forme: '', pays: 'Cameroun', ville: '', telephone: '', email: '', effectif: '', sites: null, logo: null });
@@ -104,6 +132,14 @@ export class SessionService {
     members = () => firstValueFrom(this.http.get<Members>('/api/membres'));
     setRole = (id: string, role: Role) => firstValueFrom(this.http.put(`/api/membres/${id}`, { role }, this.options));
     removeMember = (id: string) => firstValueFrom(this.http.delete(`/api/membres/${id}`, this.options));
+    blockMember = (id: string, bloque: boolean) => firstValueFrom(this.http.put(`/api/membres/${id}/acces`, { bloque }, this.options));
+    resetLink = (id: string) => firstValueFrom(this.http.post<{ secret: string }>(`/api/membres/${id}/lien`, null, this.options));
+    activity = (avant?: number) => firstValueFrom(this.http.get<Activity[]>('/api/administration/activite', { params: avant ? { avant } : {} }));
+    usage = () => firstValueFrom(this.http.get<Usage>('/api/administration/utilisation'));
+
+    readLink = (secret: string) => firstValueFrom(this.http.get<{ nom: string; email: string }>(`/api/liens/${encodeURIComponent(secret)}`));
+    applyLink = (secret: string, nouveau: string) => firstValueFrom(this.http.post<Session>(`/api/liens/${encodeURIComponent(secret)}`, { nouveau }, this.options));
+
     invite = (pour: string, role: Role) => firstValueFrom(this.http.post<{ secret: string }>('/api/membres/invitations', { pour, role }, this.options));
     cancelInvitation = (id: string) => firstValueFrom(this.http.delete(`/api/membres/invitations/${id}`, this.options));
 }
@@ -112,6 +148,7 @@ export const requireSession: CanActivateFn = async (_, state) => {
     const service = inject(SessionService);
     const router = inject(Router);
     const session = service.session() ?? (await service.load());
+    if (session?.connecte && session.statut !== 'active') return router.createUrlTree(['/en-attente']);
     return !session || session.connecte || router.createUrlTree(['/connexion'], { queryParams: state.url === '/' ? {} : { retour: state.url } });
 };
 
@@ -127,7 +164,7 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     const service = inject(SessionService);
     return next(request).pipe(
         catchError((error: unknown) => {
-            if (error instanceof HttpErrorResponse && error.status === 401 && request.url !== '/api/session') {
+            if (error instanceof HttpErrorResponse && error.status === 401 && request.url !== '/api/session' && !request.url.startsWith('/api/plateforme')) {
                 service.session.set({ en_ligne: true, inscriptions: true, connecte: false });
                 if (!router.url.startsWith('/connexion')) router.navigate(['/connexion'], { queryParams: { retour: router.url } });
             }

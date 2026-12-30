@@ -23,12 +23,12 @@ def en_ligne(visiteur):
 def test_tout_est_ferme_sans_connexion(visiteur):
     # Chaque route de l'API est essayée : une route ajoutée plus tard sans protection ferait échouer ce test.
     routes = [(m, r.path) for r in app.routes if getattr(r, "methods", None) and r.path.startswith("/api") for m in r.methods if m != "HEAD"]
-    assert len(routes) > 40
+    assert len(routes) > 60
     libres = set()
     for methode, chemin in routes:
         if visiteur.request(methode, chemin.replace("{nom}", "x")).status_code != 401:
             libres.add(chemin)
-    assert libres == {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription", "/api/invitations/{secret}"}
+    assert libres == {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription", "/api/invitations/{secret}", "/api/liens/{secret}", "/api/plateforme/session", "/api/plateforme/installation"}
     session = visiteur.get("/api/session").json()
     assert session == {"en_ligne": True, "inscriptions": True, "connecte": False}
     autre = TestClient(app, base_url="https://10.0.0.1")

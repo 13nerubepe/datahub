@@ -22,7 +22,7 @@ import { FileSizePipe } from '@/app/core/file-size.pipe';
         </div>
         @if (store.datasets().length) {
             <div class="figures">
-                @for (stat of stats(); track stat.label) {
+                @for (stat of store.stats(); track stat.label) {
                     <div>
                         <div class="text-muted-color mb-1">{{ stat.label }}</div>
                         <div class="text-2xl font-semibold tabular-nums">{{ stat.value }}</div>
@@ -88,19 +88,6 @@ export class DatasetList {
         const term = this.search().trim().toLowerCase();
         const category = this.category();
         return this.store.datasets().filter((d) => (!category || d.category === category) && (!term || [d.name, d.description, ...d.columns.map((c) => c.name)].some((text) => text.toLowerCase().includes(term))));
-    });
-
-    stats = computed(() => {
-        const list = this.store.datasets();
-        const sum = (pick: (d: Dataset) => number) => list.reduce((total, d) => total + pick(d), 0);
-        const cells = sum((d) => d.rowCount * d.columns.length);
-        const missing = sum((d) => d.columns.reduce((t, c) => t + c.missing, 0));
-        return [
-            { label: 'Jeux de données', value: list.length.toLocaleString('fr') },
-            { label: 'Lignes au total', value: sum((d) => d.rowCount).toLocaleString('fr') },
-            { label: 'Catégories', value: this.store.categories().length.toLocaleString('fr') },
-            { label: 'Cellules remplies', value: cells ? (1 - missing / cells).toLocaleString('fr', { style: 'percent', maximumFractionDigits: 1 }) : '–' }
-        ];
     });
 
     remove(dataset: Dataset) {

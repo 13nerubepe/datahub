@@ -1,12 +1,14 @@
 """Lecture des tables construites : liste, lignes et données de graphique."""
 
+import math
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import Connection, MetaData, Table, Text, cast, func, inspect, select
+from sqlalchemy import Connection, MetaData, Table, Text, cast, delete, func, insert, inspect, select
 
 from .config import ConfigError
 from .EDA import Recette, lire_recettes
+from .modele import forme
 
 MAX_SERIES = 5
 MAX_BARRES = 12
@@ -77,4 +79,72 @@ def graphique(nom: str, axe: str, mesure: str | None, serie: str | None, dwh: Co
             sommes[cle] = sommes.get(cle, 0) + float(l.v)
         affichees = principaux if len(noms) <= MAX_SERIES else [*principaux, "Autres"]
         series = [{"nom": "(vide)" if n is None else str(_simple(n)), "valeurs": [sommes.get((b, n), 0) for b in barres]} for n in affichees]
-    return {"total": total, "par_mois": chronologique, "libelles": ["(vide)" if b is None else str(_simple(b)) for b in barres], "series": series}
+    agregat = next((c.agregat for c in recette.colonnes if c.nom == mesure), None)
+    groupes = dwh.scalar(select(func.count()).select_from(select(x).group_by(x).subquery()))
+    return {
+        "total": total, "par_mois": chronologique,
+        # Additionner des moyennes ou des nombres de clients distincts n'a pas de sens : certaines formes sont alors exclues.
+        "additif": agregat in (None, "somme", "nombre"), "complet": len(barres) == groupes,
+        "libelles": ["(vide)" if b is None else str(_simple(b)) for b in barres], "series": series,
+    }
+
+
+MAX_POINTS = 2000
+
+
+def _colonnes_nombre(nom: str, noms: list[str], dwh: Connection) -> list:
+    table, recette = _trouver(nom, dwh)
+    types = {c.nom: c.type for c in recette.colonnes}
+    for colonne in noms:
+        if colonne not in table.c or types.get(colonne) != "nombre":
+            raise ConfigError(f"La colonne {colonne} n'est pas un nombre.")
+    return [table.c[n] for n in noms]
+
+
+def nuage(nom: str, x: str, y: str, dwh: Connection) -> dict:
+    """Une ligne par point, pour voir si deux nombres évoluent ensemble."""
+    a, b = _colonnes_nombre(nom, [x, y], dwh)
+    remplies = [a.is_not(None), b.is_not(None)]
+    points = [[float(l[0]), float(l[1])] for l in dwh.execute(select(a, b).where(*remplies).limit(MAX_POINTS))]
+    return {"points": points, "lignes": dwh.scalar(select(func.count()).select_from(a.table).where(*remplies))}
+
+
+def _pas_rond(brut: float) -> float:
+    ordre = 10 ** math.floor(math.log10(brut))
+    return next(m * ordre for m in (1, 2, 5, 10) if m * ordre >= brut * 0.999)
+
+
+def repartition(nom: str, colonne: str, dwh: Connection) -> dict:
+    """Nombre de lignes par tranche de valeurs."""
+    (c,) = _colonnes_nombre(nom, [colonne], dwh)
+    petit, grand, nombre = dwh.execute(select(func.min(c), func.max(c), func.count(c))).one()
+    base = {"total": nombre, "par_mois": False, "additif": True, "complet": True, "ordonne": True}
+    if not nombre:
+        return {**base, "libelles": [], "series": [{"nom": None, "valeurs": []}]}
+    petit, grand = float(petit), float(grand)
+    pas = _pas_rond((grand - petit) / 10) if grand > petit else 1
+    depart = math.floor(petit / pas)
+    tranches = [0] * (math.floor(grand / pas) - depart + 1)
+    for (valeur,) in dwh.execute(select(c).where(c.is_not(None)), execution_options={"stream_results": True, "yield_per": 5000}):
+        tranches[min(max(math.floor(float(valeur) / pas) - depart, 0), len(tranches) - 1)] += 1
+
+    def ecrire(n: float) -> str:
+        return f"{round(n, 6):,.6f}".rstrip("0").rstrip(".").replace(",", " ").replace(".", ",")
+
+    libelles = [ecrire(petit)] if grand == petit else [f"{ecrire((depart + i) * pas)} à {ecrire((depart + i + 1) * pas)}" for i in range(len(tranches))]
+    return {**base, "libelles": libelles, "series": [{"nom": None, "valeurs": tranches}]}
+
+
+# --- Forme de graphique choisie par la structure ----------------------------------------------------
+
+FORMES = ("barres", "barres_horizontales", "courbe", "aires", "secteurs", "barres_empilees", "barres_groupees", "radar", "chiffre", "tableau")
+
+
+def lire_formes(dwh: Connection) -> dict[str, str]:
+    return dict(dwh.execute(select(forme.c.nom, forme.c.forme)).all())
+
+
+def enregistrer_forme(nom: str, choisie: str | None, dwh: Connection) -> None:
+    dwh.execute(delete(forme).where(forme.c.nom == nom))
+    if choisie:
+        dwh.execute(insert(forme).values(nom=nom, forme=choisie))
