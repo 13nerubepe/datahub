@@ -29,7 +29,7 @@ from .config import PRINCIPAL, ConfigError, effacer_espace, ouvrir_espace
 from .gestion import base as _base
 from .gestion import maintenant as _maintenant
 from .metiers import secteur
-from .modele import acces, activite, invitation, reinitialisation, structure, utilisateur
+from .modele import acces, activite, invitation, planification, reinitialisation, structure, utilisateur
 from .modele import gestion as table_gestion
 from .securite import en_ligne, inscriptions_ouvertes
 
@@ -294,7 +294,7 @@ def effacer_structure(structure_id: str, espace: str) -> None:
     with _base().begin() as c:
         c.execute(delete(reinitialisation).where(reinitialisation.c.utilisateur_id.in_(siens)))
         c.execute(delete(acces).where(acces.c.utilisateur_id.in_(siens)))
-        for table in (invitation, activite, table_gestion, utilisateur):
+        for table in (invitation, activite, planification, table_gestion, utilisateur):
             c.execute(delete(table).where(table.c.structure_id == structure_id))
         c.execute(delete(structure).where(structure.c.id == structure_id))
 

@@ -35,6 +35,7 @@ import { ReportCard } from './report-card';
             </div>
             @if (service.canEdit() && reports().length) {
                 <div class="flex flex-wrap gap-2">
+                    <a pButton severity="secondary" [text]="true" routerLink="/sources" fragment="automatique"><i class="pi pi-clock"></i> Automatiser</a>
                     <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
                     <p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" />
                 </div>
@@ -46,6 +47,9 @@ import { ReportCard } from './report-card';
         } @else if (!loaded()) {
             <p class="text-muted-color">Chargement…</p>
         } @else if (reports().length) {
+            @if (service.canEdit() && failed(); as f) {
+                <p-message severity="warn" styleClass="mb-5">La dernière mise à jour a échoué, donc les rapports montrent les données précédentes. {{ f.message }}</p-message>
+            }
             <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
                 @for (r of reports(); track r.nom + version()) {
                     <app-report-card [report]="r" />
@@ -109,6 +113,7 @@ export class Dashboard {
     loaded = signal(false);
     error = signal('');
     version = signal(0);
+    failed = computed(() => (this.sync.history()[0]?.statut === 'echouee' ? this.sync.history()[0] : null));
     updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
 
     constructor() {

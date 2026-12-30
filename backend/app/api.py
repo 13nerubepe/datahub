@@ -17,7 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, fichiers, gestion, metiers, plateforme, securite
+from . import comptes, exploration, fichiers, gestion, metiers, planification, plateforme, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -68,6 +68,7 @@ ACTIONS = {
     ("PUT", "/api/assistant"): "a réglé l'assistant IA",
     ("POST", "/api/exemple"): "a chargé l'exemple de ventes",
     ("POST", "/api/syncs"): "a lancé une copie ou une construction",
+    ("PUT", "/api/planification"): "a réglé la mise à jour automatique",
     ("PUT", "/api/structure"): "a modifié les renseignements de la structure",
     ("PUT", "/api/moi/mot-de-passe"): "a changé son mot de passe",
 }
@@ -867,6 +868,17 @@ def lancer(requete: Request, mode: Literal["nouveautes", "complet", "constructio
     # Le fil garde la structure de l'utilisateur qui a lancé la copie.
     threading.Thread(target=copy_context().run, args=(synchroniser, mode, verrou, _moi(requete).structure_id)).start()
     return {"statut": "en_cours"}
+
+
+@app.get("/api/planification")
+def voir_planification(requete: Request):
+    return planification.lire(_moi(requete).structure_id)
+
+
+@app.put("/api/planification")
+def planifier(plan: planification.Plan, requete: Request):
+    planification.enregistrer(_moi(requete).structure_id, plan)
+    return planification.lire(_moi(requete).structure_id)
 
 
 @app.get("/api/entrepot")

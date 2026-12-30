@@ -147,3 +147,11 @@ reglage = Table(
     Column("id", Integer, primary_key=True),
     Column("definition", Text, nullable=False),  # JSON : voir gestion.Reglages
 )
+# Mise à jour automatique. Pas de ligne : la structure copie seulement à la main.
+planification = Table(
+    "planification", comptes,
+    Column("structure_id", String(12), ForeignKey("structure.id"), primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : voir planification.Plan
+    Column("prochaine", DateTime, nullable=False, index=True),  # UTC
+    Column("essais", Integer, nullable=False),  # échecs de suite
+)

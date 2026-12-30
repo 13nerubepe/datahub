@@ -194,6 +194,16 @@ export interface Models {
     fiches: Model[];
 }
 
+export interface Schedule {
+    frequence: 'jamais' | 'heures' | 'jour' | 'semaine';
+    heures: number;
+    heure: string;
+    jour: number;
+    complet: boolean;
+    fuseau: string;
+    prochaine: string | null;
+}
+
 export interface SentFile {
     nom: string;
     taille: number;
@@ -242,6 +252,9 @@ export class WarehouseApi {
 
     syncs = () => this.http.get<Sync[]>('/api/syncs');
     start = (mode: SyncMode) => this.http.post('/api/syncs', null, { ...this.options, params: { mode } });
+
+    schedule = () => this.http.get<Schedule>('/api/planification');
+    saveSchedule = (plan: Schedule) => this.http.put<Schedule>('/api/planification', plan, this.options);
 
     tables = () => this.http.get<BuiltTable[]>('/api/entrepot');
     rows = (nom: string, debut: number, nombre: number) => this.http.get<Record<string, string | number | null>[]>(`/api/entrepot/${nom}/lignes`, { params: { debut, nombre } });

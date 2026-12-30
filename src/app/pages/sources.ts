@@ -10,6 +10,7 @@ import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { ScheduleCard } from './schedule-card';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Protection, Source, SourceTable, Sync, TableChoice, WarehouseApi } from '@/app/core/warehouse.api';
 
@@ -36,7 +37,7 @@ const STATUS = {
 const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construction: 'Construction des tables' };
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, MessageModule, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe],
+    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, MessageModule, ScheduleCard, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Sources</h1>
@@ -119,6 +120,7 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
                 La liste des tables est relue toutes les 5 minutes.
                 <button type="button" class="text-primary hover:underline cursor-pointer" (click)="load(true)">Actualiser maintenant</button>
             </p>
+            <app-schedule-card />
             <div class="card">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
                     <h2 class="text-xl font-semibold m-0">Historique</h2>
