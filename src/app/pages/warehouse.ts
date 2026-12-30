@@ -9,9 +9,8 @@ import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { apiError, BuiltTable, ChartData, WarehouseApi } from '@/app/core/warehouse.api';
+import { CHART_COLORS, chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
-
-const COLORS = ['#0d9488', '#f59e0b', '#6366f1', '#ec4899', '#94a3b8'];
 
 @Component({
     imports: [FormsModule, RouterLink, ButtonModule, ChartModule, MessageModule, SelectModule, TableModule, DecimalPipe],
@@ -117,13 +116,13 @@ export class Warehouse {
         const month = new Intl.DateTimeFormat('fr', { month: 'short', year: '2-digit' });
         return {
             labels: c.libelles.map((l) => (c.par_mois ? month.format(new Date(`${l}-01T00:00`)) : l.length > 24 ? `${l.slice(0, 23)}…` : l)),
-            datasets: c.series.map((s, i) => ({ label: s.nom ?? this.measure() ?? 'Lignes', data: s.valeurs, backgroundColor: COLORS[i], maxBarThickness: 48 }))
+            datasets: c.series.map((s, i) => ({ label: s.nom ?? this.measure() ?? 'Lignes', data: s.valeurs, backgroundColor: CHART_COLORS[i], maxBarThickness: 48 }))
         };
     });
 
     chartOptions = computed(() => {
         const dark = this.layout.isDarkTheme();
-        const text = dark ? '#a1a1aa' : '#64748b';
+        const { text, grid } = chartColors(dark);
         return {
             maintainAspectRatio: false,
             animation: false,
@@ -132,7 +131,7 @@ export class Warehouse {
             plugins: { legend: { display: (this.chart()?.series.length ?? 0) > 1, position: 'bottom', labels: { color: text } } },
             scales: {
                 x: { stacked: true, ticks: { color: text }, grid: { display: false } },
-                y: { stacked: true, beginAtZero: true, ticks: { color: text }, grid: { color: dark ? '#3f3f46' : '#e2e8f0' } }
+                y: { stacked: true, beginAtZero: true, ticks: { color: text }, grid: { color: grid } }
             }
         };
     });

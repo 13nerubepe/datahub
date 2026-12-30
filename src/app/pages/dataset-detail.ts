@@ -12,6 +12,7 @@ import { TagModule } from 'primeng/tag';
 import { distribution, toCsv } from '@/app/core/csv';
 import { DatasetStore } from '@/app/core/dataset.store';
 import { FileSizePipe } from '@/app/core/file-size.pipe';
+import { chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
 
 @Component({
@@ -155,8 +156,7 @@ export class DatasetDetail {
 
     chartOptions = computed(() => {
         const dark = this.layout.isDarkTheme();
-        const text = dark ? '#a1a1aa' : '#64748b';
-        const grid = dark ? '#3f3f46' : '#e2e8f0';
+        const { text, grid } = chartColors(dark);
         return {
             indexAxis: 'y',
             maintainAspectRatio: false,
