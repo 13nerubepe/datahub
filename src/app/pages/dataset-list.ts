@@ -16,12 +16,11 @@ import { FileSizePipe } from '@/app/core/file-size.pipe';
 @Component({
     imports: [FormsModule, RouterLink, ButtonModule, InputTextModule, MessageModule, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe, FileSizePipe],
     template: `
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Jeux de données</h1>
+            <a pButton routerLink="/importer"><i class="pi pi-upload"></i> Importer un CSV</a>
+        </div>
         <div class="card">
-            <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-                <h1 class="text-2xl font-semibold m-0">Jeux de données</h1>
-                <a pButton routerLink="/importer"><i class="pi pi-upload"></i> Importer un CSV</a>
-            </div>
-
             @if (store.error()) {
                 <p-message severity="error" styleClass="mb-4">{{ store.error() }}</p-message>
             }

@@ -1,15 +1,17 @@
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit } from '@angular/core';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { filter, Subject, takeUntil } from 'rxjs';
+import { AppLogo } from './app.logo';
 import { AppMenu } from './app.menu';
 import { LayoutService } from '@/app/layout/service/layout.service';
 
 @Component({
     selector: 'app-sidebar',
     standalone: true,
-    imports: [AppMenu, RouterModule],
+    imports: [AppLogo, AppMenu, RouterModule],
     template: `
         <div class="layout-sidebar">
+            <a class="layout-sidebar-logo" routerLink="/"><app-logo />DataHub</a>
             <app-menu></app-menu>
         </div>
     `

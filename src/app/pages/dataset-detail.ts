@@ -19,12 +19,18 @@ import { LayoutService } from '@/app/layout/service/layout.service';
     imports: [FormsModule, RouterLink, ButtonModule, ChartModule, InputTextModule, MessageModule, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe, FileSizePipe],
     template: `
         @if (dataset(); as d) {
-            <div class="card">
-                <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="pt-5 pb-5">
+                <div class="flex flex-wrap items-end justify-between gap-4">
                     <div class="min-w-0">
-                        <a routerLink="/jeux" class="text-sm text-primary hover:underline">Tous les jeux de données</a>
+                        <a routerLink="/jeux" class="back-link mt-0! mb-0!"><i class="pi pi-angle-left"></i>Tous les jeux de données</a>
                         <h1 class="text-2xl font-semibold mt-2 mb-1 break-words">{{ d.name }}</h1>
-                        <p class="text-muted-color m-0">{{ d.category }} · {{ d.rowCount | number }} lignes · {{ d.columns.length }} colonnes · {{ d.fileSize | fileSize }} · importé le {{ d.createdAt | date: 'd MMMM y' }}</p>
+                        <p class="flex flex-wrap gap-x-5 text-muted-color">
+                            <span>{{ d.category }}</span>
+                            <span>{{ d.rowCount | number }} lignes</span>
+                            <span>{{ d.columns.length }} colonnes</span>
+                            <span>{{ d.fileSize | fileSize }}</span>
+                            <span>Importé le {{ d.createdAt | date: 'd MMMM y' }}</span>
+                        </p>
                         @if (d.description) {
                             <p class="mt-3 mb-0">{{ d.description }}</p>
                         }
@@ -36,7 +42,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                 }
             </div>
 
-            <div class="grid grid-cols-1 xl:grid-cols-5 gap-6 mb-6">
+            <div class="grid grid-cols-1 xl:grid-cols-5 gap-5 mb-5">
                 <div class="card mb-0! min-w-0 xl:col-span-3">
                     <h2 class="text-xl font-semibold mb-4">Colonnes</h2>
                     <p-table size="small" [value]="d.columns" [scrollable]="true" scrollHeight="22rem">
@@ -105,7 +111,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                 </p-table>
             </div>
         } @else {
-            <div class="card">
+            <div class="card mt-6">
                 @if (store.loaded()) {
                     <h1 class="text-2xl font-semibold mb-2">Jeu de données introuvable</h1>
                     <p class="text-muted-color mb-6">{{ store.error() || 'Il a été supprimé, ou il a été importé depuis un autre navigateur.' }}</p>

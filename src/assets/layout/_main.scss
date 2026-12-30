@@ -1,13 +1,54 @@
 .layout-main-container {
-    display: flex;
-    flex-direction: column;
     min-height: 100vh;
-    justify-content: space-between;
-    padding: 6rem 2rem 0 2rem;
+    padding: var(--topbar-height) 2rem 0 2rem;
     transition: margin-left var(--layout-section-transition-duration);
 }
 
 .layout-main {
-    flex: 1 1 auto;
-    padding-bottom: 2rem;
+    max-width: 88rem;
+    padding-bottom: 3rem;
+}
+
+/* En-tête de page : reste visible, avec ses boutons, quand on descend dans une longue page. */
+.page-head {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    padding: 1.5rem 0 1rem;
+    background-color: var(--surface-ground);
+}
+
+.page-intro {
+    margin-bottom: 1.5rem;
+    color: var(--text-color-secondary);
+}
+
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 1.25rem;
+    margin-bottom: -0.75rem;
+    font-size: 0.93rem;
+    color: var(--primary-color);
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+@media (max-width: 991px) {
+    .layout-main-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .page-head {
+        position: static;
+    }
 }

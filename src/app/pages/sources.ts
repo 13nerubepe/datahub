@@ -38,14 +38,14 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
 @Component({
     imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, MessageModule, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe],
     template: `
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-2">
-            <h1 class="text-2xl font-semibold m-0">Sources</h1>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Sources</h1>
             <div class="flex flex-wrap gap-2">
                 <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter"><i class="pi pi-plus"></i> Ajouter une source</a>
                 <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
             </div>
         </div>
-        <p class="text-muted-color mb-6">Cochez les tables à copier, puis choisissez leurs colonnes. Ces copies forment le niveau Bronze. Les sources ne sont jamais modifiées.</p>
+        <p class="page-intro">Cochez les tables à copier, puis choisissez leurs colonnes. Ces copies forment le niveau Bronze. Les sources ne sont jamais modifiées.</p>
 
         @if (error()) {
             <p-message severity="error" styleClass="mb-6">{{ error() }}</p-message>

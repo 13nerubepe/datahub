@@ -9,16 +9,18 @@ import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { apiError, BuiltTable, ChartData, WarehouseApi } from '@/app/core/warehouse.api';
-import { CHART_COLORS, chartColors } from '@/app/layout/theme';
+import { chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
+import { LevelMark } from '@/app/layout/component/level-mark';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, MessageModule, SelectModule, TableModule, DecimalPipe],
+    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, LevelMark, MessageModule, SelectModule, TableModule, DecimalPipe],
     template: `
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <h1 class="text-2xl font-semibold m-0">Data warehouse</h1>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Data warehouse</h1>
             @if (current(); as t) {
-                <div class="flex flex-wrap gap-2">
+                <div class="flex flex-wrap items-center gap-3">
+                    <app-level-mark [level]="t.niveau" />
                     <p-select [options]="choices()" optionLabel="label" optionValue="value" [ngModel]="t.nom" (ngModelChange)="open($event)" ariaLabel="Table" styleClass="w-72 max-w-full" />
                     <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', t.nom]">Modifier</a>
                 </div>
@@ -60,14 +62,14 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                     <ng-template #header>
                         <tr>
                             @for (c of t.colonnes; track c.nom) {
-                                <th class="whitespace-nowrap">{{ c.nom }}</th>
+                                <th class="whitespace-nowrap" [class.text-right!]="c.type === 'nombre'">{{ c.nom }}</th>
                             }
                         </tr>
                     </ng-template>
                     <ng-template #body let-row>
                         <tr>
                             @for (c of t.colonnes; track c.nom) {
-                                <td class="whitespace-nowrap max-w-60 truncate">{{ row[c.nom] === null ? '–' : c.type === 'nombre' ? (row[c.nom] | number: '1.0-2') : row[c.nom] }}</td>
+                                <td class="whitespace-nowrap max-w-60 truncate" [class.text-right!]="c.type === 'nombre'">{{ row[c.nom] === null ? '–' : c.type === 'nombre' ? (row[c.nom] | number: '1.0-2') : row[c.nom] }}</td>
                             }
                         </tr>
                     </ng-template>
@@ -113,10 +115,11 @@ export class Warehouse {
     chartData = computed(() => {
         const c = this.chart();
         if (!c) return undefined;
+        const { series } = chartColors(this.layout.isDarkTheme());
         const month = new Intl.DateTimeFormat('fr', { month: 'short', year: '2-digit' });
         return {
             labels: c.libelles.map((l) => (c.par_mois ? month.format(new Date(`${l}-01T00:00`)) : l.length > 24 ? `${l.slice(0, 23)}…` : l)),
-            datasets: c.series.map((s, i) => ({ label: s.nom ?? this.measure() ?? 'Lignes', data: s.valeurs, backgroundColor: CHART_COLORS[i], maxBarThickness: 48 }))
+            datasets: c.series.map((s, i) => ({ label: s.nom ?? this.measure() ?? 'Lignes', data: s.valeurs, backgroundColor: series[i], maxBarThickness: 48 }))
         };
     });
 

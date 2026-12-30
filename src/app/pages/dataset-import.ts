@@ -18,9 +18,8 @@ const MAX_SIZE = 20 * 1024 * 1024;
 @Component({
     imports: [FormsModule, ButtonModule, InputTextModule, MessageModule, TableModule, TagModule, TextareaModule, DecimalPipe],
     template: `
+        <div class="page-head"><h1 class="text-2xl font-semibold">Importer un jeu de données</h1></div>
         <div class="card">
-            <h1 class="text-2xl font-semibold mb-6">Importer un jeu de données</h1>
-
             <label
                 class="flex flex-col items-center gap-2 p-8 border-2 border-dashed rounded-border cursor-pointer text-center focus-within:border-primary"
                 [class.border-primary]="dragging()"

@@ -4,19 +4,20 @@ import { CommonModule } from '@angular/common';
 import { StyleClassModule } from 'primeng/styleclass';
 import { SessionService } from '@/app/core/session.service';
 import { AppConfigurator } from './app.configurator';
+import { AppLogo } from './app.logo';
 import { LayoutService } from '@/app/layout/service/layout.service';
 
 @Component({
     selector: 'app-topbar',
     standalone: true,
-    imports: [RouterModule, CommonModule, StyleClassModule, AppConfigurator],
+    imports: [RouterModule, CommonModule, StyleClassModule, AppConfigurator, AppLogo],
     template: ` <div class="layout-topbar">
         <div class="layout-topbar-logo-container">
             <button type="button" aria-label="Ouvrir ou fermer le menu" class="layout-menu-button layout-topbar-action" (click)="layoutService.onMenuToggle()">
                 <i class="pi pi-bars"></i>
             </button>
             <a class="layout-topbar-logo" routerLink="/">
-                <i class="pi pi-database text-primary" style="font-size: 1.5rem"></i>
+                <app-logo />
                 <span>DataHub</span>
             </a>
         </div>
@@ -30,7 +31,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                     <button
                         type="button"
                         aria-label="Personnaliser l'apparence"
-                        class="layout-topbar-action layout-topbar-action-highlight"
+                        class="layout-topbar-action"
                         pStyleClass="@next"
                         enterFromClass="hidden"
                         enterActiveClass="animate-scalein"

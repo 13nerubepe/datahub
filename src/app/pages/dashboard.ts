@@ -9,8 +9,8 @@ import { FileSizePipe } from '@/app/core/file-size.pipe';
 @Component({
     imports: [RouterLink, ButtonModule, MessageModule, DatePipe, DecimalPipe, FileSizePipe],
     template: `
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
-            <h1 class="text-2xl font-semibold m-0">Tableau de bord</h1>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Tableau de bord</h1>
             <a pButton routerLink="/importer"><i class="pi pi-upload"></i> Importer un CSV</a>
         </div>
 
@@ -18,10 +18,10 @@ import { FileSizePipe } from '@/app/core/file-size.pipe';
             <p-message severity="error" styleClass="mb-6">{{ store.error() }}</p-message>
         }
 
-        <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+        <div class="figures">
             @for (stat of stats(); track stat.label) {
-                <div class="card mb-0!">
-                    <div class="text-muted-color mb-2">{{ stat.label }}</div>
+                <div>
+                    <div class="text-muted-color mb-1">{{ stat.label }}</div>
                     <div class="text-2xl font-semibold tabular-nums">{{ stat.value }}</div>
                 </div>
             }
@@ -36,7 +36,10 @@ import { FileSizePipe } from '@/app/core/file-size.pipe';
                     <a [routerLink]="['/jeux', d.id]" class="flex items-center justify-between gap-4 py-3 border-b border-surface last:border-0 hover:text-primary">
                         <span class="min-w-0">
                             <span class="block font-medium truncate">{{ d.name }}</span>
-                            <span class="block text-sm text-muted-color">{{ d.category }} · {{ d.rowCount | number }} lignes · {{ d.fileSize | fileSize }}</span>
+                            <span class="flex flex-wrap gap-x-5 text-sm text-muted-color"
+                                ><span>{{ d.category }}</span
+                                ><span>{{ d.rowCount | number }} lignes</span><span>{{ d.fileSize | fileSize }}</span></span
+                            >
                         </span>
                         <span class="text-sm text-muted-color whitespace-nowrap">{{ d.createdAt | date: 'd MMM y' }}</span>
                     </a>

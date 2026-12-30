@@ -6,15 +6,16 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SessionService } from '@/app/core/session.service';
 import { apiError } from '@/app/core/warehouse.api';
+import { AppLogo } from '@/app/layout/component/app.logo';
 
 @Component({
-    imports: [FormsModule, ButtonModule, InputTextModule, MessageModule],
+    imports: [FormsModule, AppLogo, ButtonModule, InputTextModule, MessageModule],
     template: `
-        <main class="min-h-screen flex items-center justify-center p-4">
-            <form class="card w-full max-w-md" (ngSubmit)="login()">
-                <div class="flex items-center gap-3 mb-6">
-                    <i class="pi pi-database text-primary" style="font-size: 1.75rem"></i>
-                    <h1 class="text-2xl font-semibold m-0">DataHub</h1>
+        <main class="min-h-screen flex flex-col items-center justify-center p-4" style="background: var(--nav-background)">
+            <form class="card w-full max-w-sm p-8!" (ngSubmit)="login()">
+                <div class="flex items-center gap-3 mb-8">
+                    <app-logo />
+                    <h1 class="text-2xl font-semibold">DataHub</h1>
                 </div>
                 <input type="text" name="username" value="admin" autocomplete="username" class="hidden" />
                 <label for="password" class="block mb-2">Mot de passe</label>

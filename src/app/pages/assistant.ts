@@ -12,14 +12,15 @@ import { TextareaModule } from 'primeng/textarea';
 import { describeOrigin, describeValue } from '@/app/core/recipe';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, AssistantSettings, Proposal, WarehouseApi } from '@/app/core/warehouse.api';
+import { LevelMark } from '@/app/layout/component/level-mark';
 
 const LOCAL = 'http://localhost:11434/v1';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, MessageModule, TableModule, TagModule, TextareaModule],
+    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, LevelMark, MessageModule, TableModule, TagModule, TextareaModule],
     template: `
-        <h1 class="text-2xl font-semibold mb-2">Assistant IA</h1>
-        <p class="text-muted-color mb-6">Décrivez ce que vous voulez savoir. L'IA propose les tables Silver et Gold, et vous décidez de ce qui est construit.</p>
+        <div class="page-head"><h1 class="text-2xl font-semibold">Assistant IA</h1></div>
+        <p class="page-intro">Décrivez ce que vous voulez savoir. L'IA propose les tables Silver et Gold, et vous décidez de ce qui est construit.</p>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>
@@ -103,7 +104,7 @@ const LOCAL = 'http://localhost:11434/v1';
                     <div class="flex flex-wrap items-center gap-3 mb-3">
                         <p-checkbox [binary]="true" [inputId]="'keep' + i" [(ngModel)]="keep[i]" />
                         <label [for]="'keep' + i" class="text-lg font-semibold cursor-pointer">{{ t.recette.nom }}</label>
-                        <p-tag [severity]="t.recette.niveau === 'gold' ? 'warn' : 'secondary'" [value]="t.recette.niveau === 'gold' ? 'Gold' : 'Silver'" />
+                        <span class="inline-flex items-center gap-2 text-muted-color"><app-level-mark [level]="t.recette.niveau" />{{ t.recette.niveau === 'gold' ? 'Gold' : 'Silver' }}</span>
                         @if (existing().includes(t.recette.nom)) {
                             <p-tag severity="danger" value="Remplace la table existante" />
                         }

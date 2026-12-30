@@ -13,16 +13,17 @@ import { TableModule } from 'primeng/table';
 import { addColumn, cleanOrigin, emptyValue, removeColumn, targetType, toIdentifier } from '@/app/core/recipe';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Origin, Preview, Recipe, RecipeColumn, Source, SourceColumn, Value, WarehouseApi } from '@/app/core/warehouse.api';
+import { LevelMark } from '@/app/layout/component/level-mark';
 
 const FIXED = '=texte';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputNumberModule, InputTextModule, MessageModule, SelectModule, TableModule],
+    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputNumberModule, InputTextModule, LevelMark, MessageModule, SelectModule, TableModule],
     template: `
-        <a routerLink="/traitement" class="text-sm text-primary hover:underline">Toutes les tables</a>
-        <div class="flex flex-wrap items-center justify-between gap-4 mt-2 mb-6">
-            <h1 class="text-2xl font-semibold m-0">
-                {{ nom() ?? 'Nouvelle table' }} <span class="text-muted-color font-normal">{{ gold() ? 'Gold' : 'Silver' }}</span>
+        <a routerLink="/traitement" class="back-link"><i class="pi pi-angle-left"></i>Toutes les tables</a>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold flex flex-wrap items-center gap-x-4">
+                {{ nom() ?? 'Nouvelle table' }} <span class="inline-flex items-center gap-2 text-base text-muted-color font-normal"><app-level-mark [level]="gold() ? 'gold' : 'silver'" />{{ gold() ? 'Gold' : 'Silver' }}</span>
             </h1>
             @if (recipe()) {
                 <p-button label="Enregistrer et construire" icon="pi pi-check" [loading]="saving() || sync.running()" (onClick)="save()" />

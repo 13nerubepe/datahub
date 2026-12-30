@@ -7,17 +7,18 @@ import { MessageModule } from 'primeng/message';
 import { TagModule } from 'primeng/tag';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Level, Recipe, WarehouseApi } from '@/app/core/warehouse.api';
+import { LevelMark } from '@/app/layout/component/level-mark';
 
 @Component({
-    imports: [RouterLink, ButtonModule, MessageModule, TagModule],
+    imports: [RouterLink, ButtonModule, LevelMark, MessageModule, TagModule],
     template: `
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-2">
-            <h1 class="text-2xl font-semibold m-0">Traitement</h1>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Traitement</h1>
             @if (copied()) {
                 <a pButton severity="secondary" [outlined]="true" routerLink="/assistant"><i class="pi pi-sparkles"></i> Demander à l'IA</a>
             }
         </div>
-        <p class="text-muted-color mb-6">Les copies de la page Sources forment le niveau Bronze. Nettoyez-les en Silver, puis résumez-les en Gold.</p>
+        <p class="page-intro">Les copies de la page Sources forment le niveau Bronze. Nettoyez-les en Silver, puis résumez-les en Gold.</p>
 
         @if (error()) {
             <p-message severity="error">{{ error() }}</p-message>
@@ -35,7 +36,7 @@ import { apiError, Level, Recipe, WarehouseApi } from '@/app/core/warehouse.api'
             @for (level of levels; track level.id) {
                 <div class="card">
                     <div class="flex flex-wrap items-center justify-between gap-3">
-                        <h2 class="text-xl font-semibold m-0">{{ level.label }}</h2>
+                        <h2 class="flex items-center gap-3 text-xl font-semibold"><app-level-mark [level]="level.id" />{{ level.label }}</h2>
                         @if (level.id === 'silver' || byLevel('silver').length) {
                             <a pButton size="small" routerLink="/traitement/nouvelle-table" [queryParams]="{ niveau: level.id }"><i class="pi pi-plus"></i> Nouvelle table {{ level.label }}</a>
                         }

@@ -14,9 +14,11 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
 @Component({
     imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, MessageModule, SelectModule, TextareaModule],
     template: `
-        <a routerLink="/sources" class="text-sm text-primary hover:underline">Toutes les sources</a>
-        <h1 class="text-2xl font-semibold mt-2 mb-2">{{ nom() ? 'Modifier la source' : 'Ajouter une source' }}</h1>
-        <p class="text-muted-color mb-6">Indiquez où se trouvent vos données : sur cet ordinateur, dans le cloud ou sur un portail web. Vous pouvez ajouter autant de sources que nécessaire.</p>
+        <a routerLink="/sources" class="back-link"><i class="pi pi-angle-left"></i>Toutes les sources</a>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">{{ nom() ? 'Modifier la source' : 'Ajouter une source' }}</h1>
+        </div>
+        <p class="page-intro">Indiquez où se trouvent vos données : sur cet ordinateur, dans le cloud ou sur un portail web. Vous pouvez ajouter autant de sources que nécessaire.</p>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>
@@ -27,14 +29,18 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
                 @for (c of connectors(); track c.type) {
                     <button
                         type="button"
-                        class="card mb-0! text-left cursor-pointer border-2"
-                        [class.border-primary]="connector()?.type === c.type"
-                        [class.border-transparent]="connector()?.type !== c.type"
+                        class="card mb-0! flex items-start gap-4 text-left cursor-pointer hover:border-primary"
+                        [class.border-primary!]="connector()?.type === c.type"
+                        [class.ring-1]="connector()?.type === c.type"
+                        [class.ring-primary]="connector()?.type === c.type"
                         [attr.aria-pressed]="connector()?.type === c.type"
                         (click)="choose(c)"
                     >
-                        <span class="block font-semibold">{{ c.libelle }}</span>
-                        <span class="block text-sm text-muted-color mt-1">{{ c.aide }}</span>
+                        <i [class]="'pi pi-' + icons[c.type]" class="text-primary mt-1" style="font-size: 1.2rem"></i>
+                        <span>
+                            <span class="block font-semibold">{{ c.libelle }}</span>
+                            <span class="block text-sm text-muted-color mt-1">{{ c.aide }}</span>
+                        </span>
                     </button>
                 }
             </div>
@@ -123,6 +129,7 @@ export class ConnectionEditor implements OnInit {
     /** Nom interne lu dans l'adresse, absent pour une nouvelle source. */
     nom = input<string>();
 
+    icons: Record<string, string> = { postgresql: 'database', mysql: 'database', sqlserver: 'database', s3: 'cloud', web: 'globe', dossier: 'folder' };
     connectors = signal<Connector[]>([]);
     connector = signal<Connector | null>(null);
     label = '';

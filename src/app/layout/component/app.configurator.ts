@@ -3,16 +3,15 @@ import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { $t, updatePreset, updateSurfacePalette } from '@primeuix/themes';
-import Aura from '@primeuix/themes/aura';
 import Lara from '@primeuix/themes/lara';
 import Nora from '@primeuix/themes/nora';
 import { PrimeNG } from 'primeng/config';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { LayoutService } from '@/app/layout/service/layout.service';
-import { BRUME, PETROLE } from '@/app/layout/theme';
+import { ARDOISE, DataHubPreset, ENCRE } from '@/app/layout/theme';
 
 const presets = {
-    Aura,
+    Aura: DataHubPreset,
     Lara,
     Nora
 } as const;
@@ -122,7 +121,7 @@ export class AppConfigurator {
     }
 
     surfaces: SurfacesType[] = [
-        { name: 'brume', palette: BRUME },
+        { name: 'ardoise', palette: ARDOISE },
         {
             name: 'slate',
             palette: {
@@ -275,7 +274,7 @@ export class AppConfigurator {
         const presetPalette = presets[this.layoutService.layoutConfig().preset as KeyOfType<typeof presets>].primitive;
         const colors = ['emerald', 'green', 'lime', 'orange', 'amber', 'yellow', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
         const palettes: SurfacesType[] = [
-            { name: 'pétrole', palette: PETROLE },
+            { name: 'encre', palette: ENCRE },
             { name: 'noir', palette: {} }
         ];
 

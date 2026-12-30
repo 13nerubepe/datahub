@@ -1,20 +1,37 @@
-@use 'mixins' as *;
-
 .layout-sidebar {
     position: fixed;
-    width: 20rem;
-    height: calc(100vh - 8rem);
+    width: var(--nav-width);
+    height: 100vh;
     z-index: 999;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nav-muted) transparent;
     user-select: none;
-    top: 6rem;
-    left: 2rem;
-    transition:
-        transform var(--layout-section-transition-duration),
-        left var(--layout-section-transition-duration);
-    background-color: var(--surface-overlay);
-    border-radius: var(--content-border-radius);
-    padding: 0.5rem 1.5rem;
+    top: 0;
+    left: 0;
+    transition: transform var(--layout-section-transition-duration);
+    background-color: var(--nav-background);
+    padding: 0 0.75rem 1.5rem;
+
+    .layout-sidebar-logo {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        height: var(--topbar-height);
+        padding: 0 0.75rem;
+        margin-bottom: 0.5rem;
+        color: #ffffff;
+        font-size: 1.2rem;
+        font-weight: 600;
+        --metal-bronze: #bd7a49;
+        --metal-silver: #b4bfcc;
+        --metal-gold: #d9ab4a;
+
+        &:focus-visible {
+            outline: 2px solid #ffffff;
+            outline-offset: -4px;
+        }
+    }
 }
 
 .layout-menu {
@@ -25,10 +42,10 @@
     .layout-root-menuitem {
         > .layout-menuitem-root-text {
             font-size: 0.857rem;
-            text-transform: uppercase;
-            font-weight: 700;
-            color: var(--text-color);
-            margin: 0.75rem 0;
+            font-weight: 500;
+            color: var(--nav-muted);
+            margin: 1.25rem 0 0.35rem;
+            padding: 0 0.75rem;
         }
 
         > a {
@@ -64,14 +81,16 @@
             align-items: center;
             position: relative;
             outline: 0 none;
-            color: var(--text-color);
+            color: var(--nav-text);
             cursor: pointer;
-            padding: 0.75rem 1rem;
+            padding: 0.6rem 0.75rem;
+            margin-bottom: 2px;
             border-radius: var(--content-border-radius);
-            transition: box-shadow var(--element-transition-duration);
+            transition: background-color var(--element-transition-duration);
 
             .layout-menuitem-icon {
-                margin-right: 0.5rem;
+                margin-right: 0.65rem;
+                color: var(--nav-muted);
             }
 
             .layout-submenu-toggler {
@@ -81,16 +100,23 @@
             }
 
             &.active-route {
-                font-weight: 700;
-                color: var(--primary-color);
+                font-weight: 600;
+                color: #ffffff;
+                background-color: var(--nav-active);
+
+                .layout-menuitem-icon {
+                    color: #d9ab4a;
+                }
             }
 
-            &:hover {
-                background-color: var(--surface-hover);
+            &:hover:not(.active-route) {
+                background-color: var(--nav-hover);
+                color: #ffffff;
             }
 
-            &:focus {
-                @include focused-inset();
+            &:focus-visible {
+                outline: 2px solid #ffffff;
+                outline-offset: -2px;
             }
         }
 
