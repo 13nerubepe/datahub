@@ -24,17 +24,9 @@ import { ReportCard } from './report-card';
                 <app-structure-badge [size]="52" />
                 <div class="min-w-0">
                     <h1 class="text-2xl font-semibold break-words">{{ service.structure()?.nom ?? 'Tableau de bord' }}</h1>
-                    <p class="flex flex-wrap gap-x-4 text-muted-color">
-                        @if (service.structure(); as s) {
-                            <span>{{ s.precision || s.secteur_libelle }}</span>
-                            @if (s.ville) {
-                                <span>{{ s.ville }}</span>
-                            }
-                        }
-                        @if (updated(); as date) {
-                            <span>Données du {{ date | date: "d MMMM 'à' HH:mm" }}</span>
-                        }
-                    </p>
+                    @if (updated(); as date) {
+                        <p class="hidden print:block text-muted-color">Données du {{ date | date: "d MMMM 'à' HH:mm" }}</p>
+                    }
                 </div>
             </div>
             @if (reports().length) {
@@ -44,7 +36,7 @@ import { ReportCard } from './report-card';
                     @if (service.canEdit()) {
                         <a pButton severity="secondary" [text]="true" routerLink="/sources" fragment="automatique"><i class="pi pi-clock"></i> Automatiser</a>
                         <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
-                        <p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" />
+                        <span [title]="updated() ? 'Dernière mise à jour : ' + (updated() | date: 'd MMMM, HH:mm') : ''"><p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" /></span>
                     }
                 </div>
             }
