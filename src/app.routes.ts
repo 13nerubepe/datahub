@@ -3,6 +3,7 @@ import { requireEditor, requireManager, requireSession } from './app/core/sessio
 import { AppLayout } from './app/layout/component/app.layout';
 
 export const appRoutes: Routes = [
+    { path: 'accueil', title: 'DataHub, du désordre à la décision', loadComponent: () => import('./app/pages/welcome').then((m) => m.Welcome) },
     { path: 'connexion', title: 'Connexion', loadComponent: () => import('./app/pages/login').then((m) => m.Login) },
     { path: 'inscription', title: 'Créer un espace', loadComponent: () => import('./app/pages/signup').then((m) => m.SignUp) },
     { path: 'nouveau-mot-de-passe/:secret', title: 'Nouveau mot de passe', loadComponent: () => import('./app/pages/new-password').then((m) => m.NewPassword) },

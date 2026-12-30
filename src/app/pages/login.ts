@@ -6,17 +6,15 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SessionService } from '@/app/core/session.service';
 import { apiError } from '@/app/core/warehouse.api';
-import { AppLogo } from '@/app/layout/component/app.logo';
+import { EntryAside } from '@/app/layout/component/entry-aside';
 
 @Component({
-    imports: [FormsModule, RouterLink, AppLogo, ButtonModule, InputTextModule, MessageModule],
+    imports: [FormsModule, RouterLink, EntryAside, ButtonModule, InputTextModule, MessageModule],
     template: `
-        <main class="entry">
-            <form class="card w-full max-w-sm p-8!" (ngSubmit)="login()">
-                <div class="flex items-center gap-3 mb-8">
-                    <app-logo />
-                    <h1 class="text-2xl font-semibold">DataHub</h1>
-                </div>
+        <main class="entry split">
+            <app-entry-aside />
+            <form class="w-full max-w-sm" (ngSubmit)="login()">
+                <h1 class="text-3xl font-semibold mb-8">Connexion</h1>
                 <div class="field mb-5">
                     <label for="email">Adresse email</label>
                     <input pInputText id="email" name="email" type="email" autocomplete="username" [(ngModel)]="email" />

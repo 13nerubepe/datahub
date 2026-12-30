@@ -10,6 +10,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
+import { CountUp } from '@/app/core/count-up';
 import { SessionService } from '@/app/core/session.service';
 import { apiError, Decision, DecisionInput, Indicator, Point, Steering, WarehouseApi } from '@/app/core/warehouse.api';
 
@@ -18,7 +19,7 @@ const STATUS = { a_faire: 'À faire', faite: 'Faite', abandonnee: 'Abandonnée' 
 
 /** Ce qui va, ce qui ne va pas, et ce qui a été décidé. */
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, DialogModule, InputTextModule, MessageModule, SelectModule, TextareaModule, DatePipe, DecimalPipe],
+    imports: [CountUp, FormsModule, RouterLink, ButtonModule, DialogModule, InputTextModule, MessageModule, SelectModule, TextareaModule, DatePipe, DecimalPipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Tableau de décision</h1>
@@ -76,15 +77,17 @@ const STATUS = { a_faire: 'À faire', faite: 'Faite', abandonnee: 'Abandonnée' 
                     @for (i of d.indicateurs; track i.cle) {
                         <div class="card mb-0!">
                             <p class="text-muted-color">{{ i.fiche }}, {{ i.libelle }}</p>
-                            <div class="flex items-end justify-between gap-4">
-                                <div>
-                                    <p class="text-2xl font-semibold tabular-nums">{{ i.valeur === null ? '–' : (i.valeur | number: '1.0-1') }}</p>
-                                    <p class="text-sm text-muted-color">en {{ i.mois }}</p>
+                            <p class="text-3xl font-semibold tabular-nums" [countUp]="i.valeur"></p>
+                            <p class="text-sm text-muted-color">en {{ i.mois }}</p>
+                            @if (curve(i); as c) {
+                                <div class="spark" role="img" [attr.aria-label]="'Derniers mois : ' + trend(i)" [title]="trend(i)">
+                                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                                        <path class="wash" [attr.d]="c.line + 'V100H0Z'" />
+                                        <path class="curve" [attr.d]="c.line" vector-effect="non-scaling-stroke" />
+                                    </svg>
+                                    <span [style.top.%]="c.end"></span>
                                 </div>
-                                <svg viewBox="0 0 120 40" width="120" height="40" class="shrink-0" role="img" [attr.aria-label]="'Six derniers mois : ' + trend(i)">
-                                    <polyline [attr.points]="line(i)" fill="none" stroke="var(--primary-color)" stroke-width="2" vector-effect="non-scaling-stroke" />
-                                </svg>
-                            </div>
+                            }
                             <p class="mt-3" [class]="tone(i)">
                                 @if (i.variation === null) {
                                     <span class="text-muted-color">Pas de mois précédent à comparer</span>
@@ -231,7 +234,11 @@ export class SteeringPage {
     late = (d: Decision) => d.statut === 'a_faire' && !!d.echeance && d.echeance < new Date().toLocaleDateString('sv');
     reached = (i: Indicator) => (i.en_cours ? i.en_cours.valeur : i.valeur) ?? 0;
     percent = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toLocaleString('fr', { maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0 })} %`;
-    trend = (i: Indicator) => i.historique.map((h) => h.valeur?.toLocaleString('fr') ?? 'aucune donnée').join(', ');
+    trend = (i: Indicator) =>
+        i.historique
+            .filter((h) => h.valeur)
+            .map((h) => `${new Date(h.mois + '-01T00:00').toLocaleDateString('fr', { month: 'short' })} ${h.valeur!.toLocaleString('fr')}`)
+            .join(', ');
 
     constructor() {
         this.load();
@@ -252,14 +259,15 @@ export class SteeringPage {
     }
 
     /** Petite courbe à partir de zéro, pour ne pas exagérer les écarts. */
-    line(i: Indicator): string {
+    curve(i: Indicator): { line: string; end: number } | null {
         const values = i.historique.map((h) => h.valeur ?? 0);
         // Les mois d'avant les premières données ne sont pas des zéros.
         while (values.length && !values[0]) values.shift();
-        if (values.length < 2) return '';
+        if (values.length < 2) return null;
         const top = Math.max(...values, 0) || 1;
         const low = Math.min(...values, 0);
-        return values.map((v, n) => `${2 + (n * 116) / (values.length - 1)},${(38 - ((v - low) / (top - low)) * 36).toFixed(1)}`).join(' ');
+        const y = values.map((v) => Math.round(96 - ((v - low) / (top - low)) * 88));
+        return { line: 'M' + y.map((v, n) => `${((n * 100) / (y.length - 1)).toFixed(1)} ${v}`).join('L'), end: y[y.length - 1] };
     }
 
     private async act(action: Observable<unknown>) {

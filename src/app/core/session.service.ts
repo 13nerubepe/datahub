@@ -149,7 +149,8 @@ export const requireSession: CanActivateFn = async (_, state) => {
     const router = inject(Router);
     const session = service.session() ?? (await service.load());
     if (session?.connecte && session.statut !== 'active') return router.createUrlTree(['/en-attente']);
-    return !session || session.connecte || router.createUrlTree(['/connexion'], { queryParams: state.url === '/' ? {} : { retour: state.url } });
+    if (!session || session.connecte) return true;
+    return state.url === '/' ? router.createUrlTree(['/accueil']) : router.createUrlTree(['/connexion'], { queryParams: { retour: state.url } });
 };
 
 /** Pages réservées aux personnes qui peuvent modifier les données. Le serveur vérifie aussi ce droit. */

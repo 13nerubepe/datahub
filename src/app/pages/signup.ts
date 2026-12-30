@@ -6,16 +6,16 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { emptyStructure, SessionService } from '@/app/core/session.service';
 import { apiError } from '@/app/core/warehouse.api';
-import { AppLogo } from '@/app/layout/component/app.logo';
+import { EntryAside } from '@/app/layout/component/entry-aside';
 import { StructureForm } from './structure-form';
 
 @Component({
-    imports: [FormsModule, RouterLink, AppLogo, ButtonModule, InputTextModule, MessageModule, StructureForm],
+    imports: [FormsModule, RouterLink, EntryAside, ButtonModule, InputTextModule, MessageModule, StructureForm],
     template: `
-        <main class="entry">
-            <form class="card w-full max-w-3xl p-6! md:p-8!" (ngSubmit)="save()">
-                <div class="flex items-center gap-3 mb-6"><app-logo /><span class="text-xl font-semibold">DataHub</span></div>
-                <h1 class="text-2xl font-semibold mb-1">Créez l'espace de votre structure</h1>
+        <main class="entry split">
+            <app-entry-aside />
+            <form class="w-full max-w-3xl" (ngSubmit)="save()">
+                <h1 class="text-3xl font-semibold mb-1">Créez l'espace de votre structure</h1>
                 <p class="text-muted-color mb-8">Il lui sera réservé : aucune autre structure ne verra vos données. Vos rapports dépendront de votre domaine d'activité.</p>
 
                 <h2 class="text-xl font-semibold mb-4">Votre structure</h2>

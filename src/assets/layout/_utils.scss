@@ -36,6 +36,175 @@
     background: var(--nav-background);
 }
 
+.entry.split {
+    display: grid;
+    grid-template-columns: minmax(18rem, 2fr) 3fr;
+    align-items: center;
+    justify-items: center;
+    padding: 0;
+    background: var(--surface-card);
+
+    > form {
+        padding: 3rem 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        align-items: start;
+    }
+}
+
+.entry-aside {
+    position: sticky;
+    align-self: start;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1.5rem;
+    width: 100%;
+    height: 100vh;
+    padding: 2rem clamp(1.5rem, 3vw, 3rem) 3rem;
+    background: var(--nav-background);
+    color: #fff;
+
+    .brand {
+        font-size: 1.25rem;
+        font-weight: 600;
+    }
+
+    svg {
+        width: min(100%, 24rem);
+        overflow: visible;
+    }
+
+    path {
+        animation: ingot 0.7s cubic-bezier(0.3, 1.35, 0.5, 1) backwards;
+
+        &:nth-child(2) {
+            animation-delay: 0.15s;
+        }
+
+        &:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+    }
+
+    p {
+        font-size: clamp(1.6rem, 2.6vw, 2.4rem);
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+    }
+
+    @media (max-width: 900px) {
+        position: static;
+        flex-direction: row;
+        align-items: center;
+        height: auto;
+        padding: 1rem 1.5rem;
+
+        svg {
+            width: 3.2rem;
+        }
+
+        p {
+            display: none;
+        }
+    }
+}
+
+@keyframes ingot {
+    from {
+        opacity: 0;
+        transform: translateY(-14px);
+    }
+}
+
+/* Petite courbe des chiffres clés : elle se trace à l'ouverture. */
+.spark {
+    position: relative;
+    height: 3.5rem;
+    margin: 0.9rem 5px 0.4rem 0;
+
+    svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        animation: draw 0.9s ease-out;
+    }
+
+    .wash {
+        fill: var(--primary-color);
+        opacity: 0.09;
+    }
+
+    .curve {
+        fill: none;
+        stroke: var(--primary-color);
+        stroke-width: 2;
+        stroke-linejoin: round;
+    }
+
+    > span {
+        position: absolute;
+        right: -5px;
+        width: 10px;
+        height: 10px;
+        margin-top: -5px;
+        border: 2px solid var(--surface-card);
+        border-radius: 50%;
+        background: var(--primary-color);
+    }
+}
+
+@keyframes draw {
+    from {
+        clip-path: inset(-5px 100% -5px 0);
+    }
+
+    to {
+        clip-path: inset(-5px 0 -5px 0);
+    }
+}
+
+/* Tableau de bord : l'essentiel du mois, avant les graphiques. */
+.brief {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 1.5rem 2.5rem;
+    margin-bottom: 1.25rem;
+    padding: 1.6rem 1.75rem;
+    border-radius: var(--content-border-radius);
+    background: var(--nav-background);
+    color: #fff;
+
+    p {
+        color: var(--nav-text);
+    }
+
+    .big {
+        color: #fff;
+        font-size: 2.1rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+    }
+
+    a:hover .big {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 0.2em;
+    }
+
+    a:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 6px;
+    }
+}
+
 .field {
     display: flex;
     flex-direction: column;
@@ -65,10 +234,18 @@
         height: 100%;
         border-radius: 3px;
         background: var(--primary-color);
+        transform-origin: left;
+        animation: fill 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
 
     &.full span {
         background: var(--p-red-500);
+    }
+}
+
+@keyframes fill {
+    from {
+        transform: scaleX(0);
     }
 }
 

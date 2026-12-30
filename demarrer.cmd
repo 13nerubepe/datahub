@@ -32,9 +32,13 @@ if not exist "backend\data\boutique.db" (
 )
 if not exist "backend\.env" goto erreur
 
-if not exist "node_modules\.package-lock.json" (
-    echo [4/4] Installation de l'interface, quelques minutes la premiere fois...
+rem L'installation est refaite quand la liste des composants a change.
+fc /b "package-lock.json" "node_modules\.datahub-lock.json" >nul 2>nul
+if errorlevel 1 (
+    echo [4/4] Installation de l'interface, quelques minutes...
     call npm ci --no-audit --no-fund
+    if errorlevel 1 goto erreur
+    copy /y "package-lock.json" "node_modules\.datahub-lock.json" >nul
 )
 if not exist "node_modules\.package-lock.json" goto erreur
 

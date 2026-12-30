@@ -6,9 +6,10 @@ import { MenuItem, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MenuModule } from 'primeng/menu';
 import { MessageModule } from 'primeng/message';
+import { CountUp } from '@/app/core/count-up';
 import { SessionService } from '@/app/core/session.service';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, blobError, Models, Report, saveBlob, WarehouseApi } from '@/app/core/warehouse.api';
+import { apiError, blobError, Models, Report, saveBlob, Steering, WarehouseApi } from '@/app/core/warehouse.api';
 import { ambiance } from '@/app/layout/theme';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
 import { RecentImports } from './recent-imports';
@@ -16,7 +17,7 @@ import { ReportCard } from './report-card';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
+    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -56,6 +57,22 @@ import { ReportCard } from './report-card';
         } @else if (reports().length) {
             @if (service.canEdit() && failed(); as f) {
                 <p-message severity="warn" styleClass="mb-5">La dernière mise à jour a échoué, donc les rapports montrent les données précédentes. {{ f.message }}</p-message>
+            }
+            @if (brief(); as b) {
+                <section class="brief" aria-label="L'essentiel du mois">
+                    @for (i of b.figures; track i.cle) {
+                        <div>
+                            <p>{{ i.fiche }}, {{ i.libelle }}</p>
+                            <p class="big" [countUp]="i.valeur"></p>
+                            <p class="text-sm">{{ i.change }}</p>
+                        </div>
+                    }
+                    <a routerLink="/decisions">
+                        <p>À traiter</p>
+                        <p class="big">{{ b.points }} {{ b.points > 1 ? 'points' : 'point' }}</p>
+                        <p class="text-sm underline underline-offset-4">{{ b.urgent ? b.urgent + (b.urgent > 1 ? ' urgents' : ' urgent') : 'Rien d’urgent' }}</p>
+                    </a>
+                </section>
             }
             <div class="report-grid grid grid-cols-1 xl:grid-cols-2 gap-5">
                 @for (r of reports(); track r.nom + version()) {
@@ -120,6 +137,18 @@ export class Dashboard {
     loaded = signal(false);
     error = signal('');
     version = signal(0);
+    private steering = signal<Steering | null>(null);
+    /** Le premier chiffre de chaque sujet, et le nombre de points à traiter. */
+    brief = computed(() => {
+        const s = this.steering();
+        if (!s?.indicateurs.length) return null;
+        const first = s.indicateurs.filter((i, n) => s.indicateurs.findIndex((x) => x.fiche === i.fiche) === n).slice(0, 3);
+        const figures = first.map((i) => ({
+            ...i,
+            change: i.variation === null ? `en ${i.mois}` : `${i.variation > 0 ? '+' : i.variation < 0 ? '−' : ''}${Math.abs(Math.round(i.variation * 100))} % en ${i.mois}`
+        }));
+        return { figures, points: s.points.length, urgent: s.points.filter((p) => p.gravite === 'urgent').length };
+    });
     failed = computed(() => (this.sync.history()[0]?.statut === 'echouee' ? this.sync.history()[0] : null));
     updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
 
@@ -161,6 +190,8 @@ export class Dashboard {
             this.reports.set(reports);
             if (!reports.length && this.service.canEdit()) this.models.set(await firstValueFrom(this.api.models()));
             this.loaded.set(true);
+            // Un résumé absent ne doit pas empêcher de voir les rapports.
+            if (reports.length) this.api.steering().subscribe({ next: (s) => this.steering.set(s), error: () => this.steering.set(null) });
         } catch (e) {
             this.error.set(apiError(e));
         }
