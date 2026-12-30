@@ -1,4 +1,5 @@
 import { Injectable, effect, signal, computed } from '@angular/core';
+import { ambiance } from '@/app/layout/theme';
 
 export interface LayoutConfig {
     preset: string;
@@ -23,8 +24,8 @@ interface LayoutState {
 export class LayoutService {
     layoutConfig = signal<LayoutConfig>({
         preset: 'Aura',
-        primary: 'encre',
-        surface: 'ardoise',
+        primary: ambiance().id,
+        surface: ambiance().id,
         darkTheme: false,
         menuMode: 'static'
     });

@@ -28,7 +28,7 @@ def test_tout_est_ferme_sans_connexion(visiteur):
     for methode, chemin in routes:
         if visiteur.request(methode, chemin.replace("{nom}", "x")).status_code != 401:
             libres.add(chemin)
-    assert libres == {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription", "/api/invitations/{secret}", "/api/liens/{secret}", "/api/plateforme/session", "/api/plateforme/installation"}
+    assert libres == {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription", "/api/invitations/{secret}", "/api/liens/{secret}", "/api/flux/{secret}/{fichier_demande}", "/api/plateforme/session", "/api/plateforme/installation"}
     session = visiteur.get("/api/session").json()
     assert session == {"en_ligne": True, "inscriptions": True, "connecte": False}
     autre = TestClient(app, base_url="https://10.0.0.1")

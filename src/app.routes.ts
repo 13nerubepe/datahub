@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { requireEditor, requireSession } from './app/core/session.service';
+import { requireEditor, requireManager, requireSession } from './app/core/session.service';
 import { AppLayout } from './app/layout/component/app.layout';
 
 export const appRoutes: Routes = [
@@ -22,6 +22,7 @@ export const appRoutes: Routes = [
             { path: 'sources', canActivate: [requireEditor], title: 'Sources', loadComponent: () => import('./app/pages/sources').then((m) => m.Sources) },
             { path: 'sources/fichiers', canActivate: [requireEditor], title: 'Envoyer des fichiers', loadComponent: () => import('./app/pages/files').then((m) => m.Files) },
             { path: 'rapports', canActivate: [requireEditor], title: 'Mes rapports', loadComponent: () => import('./app/pages/reports').then((m) => m.Reports) },
+            { path: 'connexions-externes', canActivate: [requireManager], title: 'Power BI et autres logiciels', loadComponent: () => import('./app/pages/external').then((m) => m.External) },
             { path: 'structure', title: 'Ma structure', loadComponent: () => import('./app/pages/structure').then((m) => m.StructurePage) },
             { path: 'sources/ajouter', canActivate: [requireEditor], title: 'Ajouter une source', loadComponent: () => import('./app/pages/connection-editor').then((m) => m.ConnectionEditor) },
             { path: 'sources/modifier/:nom', canActivate: [requireEditor], title: 'Modifier la source', loadComponent: () => import('./app/pages/connection-editor').then((m) => m.ConnectionEditor) },

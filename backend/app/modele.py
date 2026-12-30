@@ -155,3 +155,14 @@ planification = Table(
     Column("prochaine", DateTime, nullable=False, index=True),  # UTC
     Column("essais", Integer, nullable=False),  # échecs de suite
 )
+# Liens de lecture pour Power BI, Excel ou Google Sheets.
+lien_externe = Table(
+    "lien_externe", comptes,
+    Column("id", String(12), primary_key=True),
+    Column("structure_id", String(12), ForeignKey("structure.id"), nullable=False),
+    Column("empreinte", String(64), nullable=False, unique=True),
+    Column("nom", String(60), nullable=False),
+    Column("detail", Boolean, nullable=False),  # vrai : aussi les tables Silver, ligne par ligne
+    Column("cree_le", DateTime, nullable=False),
+    Column("dernier_usage", DateTime),
+)

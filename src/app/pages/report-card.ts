@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, inject, input, OnInit, signal } from '@angular/core';
+import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
 import { SessionService } from '@/app/core/session.service';
@@ -11,7 +11,7 @@ import { ChartView } from './chart-view';
     imports: [ChartView, DecimalPipe, RouterLink],
     template: `
         @if (chart(); as c) {
-            <app-chart-view [data]="c" [measure]="report().mesure" [label]="report().titre" [saved]="report().forme" (changed)="save($event)">
+            <app-chart-view [data]="c" [measure]="report().mesure" [label]="report().titre" [saved]="report().forme" (changed)="save($event)" (displayed)="displayed.emit($event)">
                 <h2 class="text-xl font-semibold">
                     <a routerLink="/entrepot" [queryParams]="{ table: report().nom }" class="hover:text-primary">{{ report().titre }}</a>
                 </h2>
@@ -36,6 +36,7 @@ export class ReportCard implements OnInit {
     private messages = inject(MessageService);
 
     report = input.required<Report>();
+    displayed = output<string>();
     chart = signal<ChartData | null>(null);
     error = signal('');
 

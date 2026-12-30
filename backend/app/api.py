@@ -7,17 +7,18 @@ from contextlib import contextmanager
 from contextvars import copy_context
 from datetime import UTC
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, fichiers, gestion, metiers, planification, plateforme, securite
+from . import comptes, exploration, export, fichiers, gestion, metiers, planification, plateforme, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -868,6 +869,78 @@ def lancer(requete: Request, mode: Literal["nouveautes", "complet", "constructio
     # Le fil garde la structure de l'utilisateur qui a lancé la copie.
     threading.Thread(target=copy_context().run, args=(synchroniser, mode, verrou, _moi(requete).structure_id)).start()
     return {"statut": "en_cours"}
+
+
+# --- Exports et liens pour d'autres logiciels ---------------------------------------------------------
+
+TYPES = {
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "csv": "text/csv; charset=utf-8",
+    "json": "application/json",
+}
+
+
+def _telecharger(contenu, nom: str, format: str) -> Response:
+    entetes = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f'{nom}.{format}')}"}
+    if isinstance(contenu, bytes):
+        return Response(contenu, media_type=TYPES[format], headers=entetes)
+    return StreamingResponse(contenu, media_type=TYPES[format], headers=entetes)
+
+
+@app.get("/api/rapports/export")
+def exporter_rapports(requete: Request, format: Literal["pptx", "xlsx"], formes: str = Query("", max_length=8000), couleurs: str = Query("", max_length=60)):
+    """Tous les rapports de la structure. « formes » : nom:forme séparés par des virgules, telles qu'affichées à l'écran."""
+    s = comptes.lire_structure(_moi(requete).structure_id)
+    with lecture() as dwh:
+        lus = export.rassembler(dict(f.split(":", 1) for f in formes.split(",") if ":" in f), dwh)
+        dernier = dwh.scalar(select(journal.c.fin).where(journal.c.statut == "reussie", journal.c.mode != "construction").order_by(journal.c.id.desc()).limit(1))
+    details = [s["precision"] or s["secteur_libelle"], s["ville"], f"données du {dernier:%d/%m/%Y}" if dernier else ""]
+    fabriquer = export.powerpoint if format == "pptx" else export.excel
+    return _telecharger(fabriquer(s, ", ".join(d for d in details if d), lus, export.lire_couleurs(couleurs)), f"Rapports {s['nom']}", format)
+
+
+@app.get("/api/entrepot/{nom}/export")
+def exporter_table(nom: str, format: Literal["csv", "xlsx"], requete: Request):
+    if format == "csv":
+        return _telecharger(export.lire_table(_moi(requete).espace, nom, "csv"), nom, "csv")
+    with lecture() as dwh:
+        return _telecharger(export.table_excel(nom, dwh), nom, "xlsx")
+
+
+class NouveauLien(BaseModel):
+    nom: str = Field(min_length=1, max_length=60)
+    detail: bool = False
+
+
+@app.get("/api/administration/liens")
+def voir_liens(requete: Request):
+    return comptes.lister_liens_externes(_moi(requete).structure_id)
+
+
+@app.post("/api/administration/liens", status_code=201)
+def creer_lien_externe(saisie: NouveauLien, requete: Request):
+    secret = comptes.creer_lien_externe(_moi(requete).structure_id, saisie.nom, saisie.detail)
+    requete.state.action = f"a créé un lien pour un autre logiciel : {saisie.nom}"
+    return {"secret": secret}
+
+
+@app.delete("/api/administration/liens/{nom}", status_code=204)
+def supprimer_lien_externe(nom: str, requete: Request):
+    comptes.supprimer_lien_externe(_moi(requete).structure_id, nom)
+    requete.state.action = "a supprimé un lien pour un autre logiciel"
+
+
+@app.get("/api/flux/{secret}/{fichier_demande}")
+def flux(secret: str, fichier_demande: str):
+    """Lecture d'une table par Power BI, Excel ou Google Sheets. Le secret du lien remplace la connexion."""
+    ouvert = comptes.ouvrir_lien_externe(secret)
+    nom, _, format = fichier_demande.rpartition(".")
+    if ouvert is None or format not in ("json", "csv"):
+        raise HTTPException(404, "Ce lien n'existe pas ou a été supprimé.")
+    espace, detail = ouvert
+    lignes = export.lire_table(espace, nom, "json" if format == "json" else "flux-csv", ("silver", "gold") if detail else ("gold",))
+    return StreamingResponse(lignes, media_type=TYPES[format])
 
 
 @app.get("/api/planification")

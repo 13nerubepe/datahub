@@ -8,7 +8,7 @@ import Nora from '@primeuix/themes/nora';
 import { PrimeNG } from 'primeng/config';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { LayoutService } from '@/app/layout/service/layout.service';
-import { ARDOISE, DataHubPreset, ENCRE } from '@/app/layout/theme';
+import { Ambiance, ambiance, AMBIANCES, chooseAmbiance, DataHubPreset } from '@/app/layout/theme';
 
 const presets = {
     Aura: DataHubPreset,
@@ -42,6 +42,27 @@ declare type SurfacesType = {
     imports: [CommonModule, FormsModule, SelectButtonModule],
     template: `
         <div class="flex flex-col gap-4">
+            <div>
+                <span class="text-sm text-muted-color font-semibold">Ambiance</span>
+                <div class="pt-2 flex flex-col gap-1">
+                    @for (a of ambiances; track a.id) {
+                        <button
+                            type="button"
+                            class="flex items-center gap-3 p-2 rounded-border cursor-pointer text-left hover:bg-emphasis"
+                            [class.bg-emphasis]="a.id === current().id"
+                            [attr.aria-pressed]="a.id === current().id"
+                            (click)="setAmbiance($event, a)"
+                        >
+                            <span class="flex overflow-hidden rounded-border shrink-0">
+                                @for (c of [a.nav, a.series[0], a.series[1], a.series[2]]; track $index) {
+                                    <span class="w-4 h-6" [style.background-color]="c"></span>
+                                }
+                            </span>
+                            {{ a.label }}
+                        </button>
+                    }
+                </div>
+            </div>
             <div>
                 <span class="text-sm text-muted-color font-semibold">Couleur principale</span>
                 <div class="pt-2 flex gap-2 flex-wrap justify-start">
@@ -107,6 +128,9 @@ export class AppConfigurator {
 
     presets = Object.keys(presets);
 
+    ambiances = AMBIANCES;
+    current = ambiance;
+
     showMenuModeButton = signal(!this.router.url.includes('auth'));
 
     menuModeOptions = [
@@ -121,7 +145,7 @@ export class AppConfigurator {
     }
 
     surfaces: SurfacesType[] = [
-        { name: 'ardoise', palette: ARDOISE },
+        ...AMBIANCES.map((a) => ({ name: a.id, palette: a.surface })),
         {
             name: 'slate',
             palette: {
@@ -273,10 +297,7 @@ export class AppConfigurator {
     primaryColors = computed<SurfacesType[]>(() => {
         const presetPalette = presets[this.layoutService.layoutConfig().preset as KeyOfType<typeof presets>].primitive;
         const colors = ['emerald', 'green', 'lime', 'orange', 'amber', 'yellow', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose'];
-        const palettes: SurfacesType[] = [
-            { name: 'encre', palette: ENCRE },
-            { name: 'noir', palette: {} }
-        ];
+        const palettes: SurfacesType[] = [...AMBIANCES.map((a) => ({ name: a.id, palette: a.primary })), { name: 'noir', palette: {} }];
 
         colors.forEach((color) => {
             palettes.push({
@@ -415,6 +436,13 @@ export class AppConfigurator {
                 };
             }
         }
+    }
+
+    setAmbiance(event: Event, a: Ambiance) {
+        chooseAmbiance(a);
+        this.layoutService.layoutConfig.update((state) => ({ ...state, primary: a.id, surface: a.id }));
+        this.onPresetChange(this.selectedPreset());
+        event.stopPropagation();
     }
 
     updateColors(event: any, type: string, color: any) {

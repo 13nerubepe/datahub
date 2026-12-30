@@ -36,7 +36,8 @@ export class AppMenu {
                     { label: 'Sources', icon: 'pi pi-fw pi-sync', routerLink: ['/sources'], routerLinkActiveOptions: WITHIN, visible: edit },
                     { label: 'Traitement', icon: 'pi pi-fw pi-sliders-h', routerLink: ['/traitement'], routerLinkActiveOptions: WITHIN, visible: edit },
                     { label: 'Assistant IA', icon: 'pi pi-fw pi-sparkles', routerLink: ['/assistant'], visible: edit },
-                    { label: 'Data warehouse', icon: 'pi pi-fw pi-chart-bar', routerLink: ['/entrepot'] }
+                    { label: 'Data warehouse', icon: 'pi pi-fw pi-chart-bar', routerLink: ['/entrepot'] },
+                    { label: 'Power BI et autres', icon: 'pi pi-fw pi-link', routerLink: ['/connexions-externes'], visible: this.session.isManager() }
                 ]
             },
             {

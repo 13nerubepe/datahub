@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, inject, input, linkedSignal, output } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ChartModule } from 'primeng/chart';
 import { SelectModule } from 'primeng/select';
@@ -100,6 +100,9 @@ export class ChartView {
     /** Nouvelle forme choisie, ou null si c'est celle qui est conseillée. */
     changed = output<Shape | null>();
 
+    /** Forme réellement affichée, reprise dans les exports. */
+    displayed = output<Shape>();
+
     private wanted = linkedSignal(() => this.saved() ?? null);
     choices = computed(() => shapesFor(this.data()));
     shape = computed(() => pickShape(this.choices(), this.wanted()));
@@ -107,6 +110,10 @@ export class ChartView {
     measureName = computed(() => (this.measure() ?? 'lignes').replaceAll('_', ' '));
     labels = computed(() => labelsOf(this.data()));
     drawn = computed(() => drawing(this.data(), this.shape(), this.measureName(), this.layout.isDarkTheme()));
+
+    constructor() {
+        effect(() => this.displayed.emit(this.shape()));
+    }
 
     choose(id: Shape) {
         this.wanted.set(id);

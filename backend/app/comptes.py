@@ -29,7 +29,7 @@ from .config import PRINCIPAL, ConfigError, effacer_espace, ouvrir_espace
 from .gestion import base as _base
 from .gestion import maintenant as _maintenant
 from .metiers import secteur
-from .modele import acces, activite, invitation, planification, reinitialisation, structure, utilisateur
+from .modele import acces, activite, invitation, lien_externe, planification, reinitialisation, structure, utilisateur
 from .modele import gestion as table_gestion
 from .securite import en_ligne, inscriptions_ouvertes
 
@@ -294,7 +294,7 @@ def effacer_structure(structure_id: str, espace: str) -> None:
     with _base().begin() as c:
         c.execute(delete(reinitialisation).where(reinitialisation.c.utilisateur_id.in_(siens)))
         c.execute(delete(acces).where(acces.c.utilisateur_id.in_(siens)))
-        for table in (invitation, activite, planification, table_gestion, utilisateur):
+        for table in (invitation, activite, lien_externe, planification, table_gestion, utilisateur):
             c.execute(delete(table).where(table.c.structure_id == structure_id))
         c.execute(delete(structure).where(structure.c.id == structure_id))
 
@@ -443,6 +443,47 @@ def accepter(secret: str, personne: Personne) -> Utilisateur:
         identifiant = _ajouter(personne, ligne.structure_id, ligne.role, empreinte, c)
     _placer_acces(identifiant, derniere_connexion=_maintenant())
     return lire_utilisateur(identifiant, 1)
+
+
+# --- Liens de lecture pour d'autres logiciels --------------------------------------------------------
+
+
+def creer_lien_externe(structure_id: str, nom: str, detail: bool) -> str:
+    secret = secrets.token_urlsafe(24)
+    with _base().begin() as c:
+        if c.scalar(select(func.count()).where(lien_externe.c.structure_id == structure_id)) >= 20:
+            raise ConfigError("Vous avez déjà 20 liens. Supprimez ceux qui ne servent plus.")
+        c.execute(insert(lien_externe).values(
+            id=_identifiant(), structure_id=structure_id, empreinte=hashlib.sha256(secret.encode()).hexdigest(), nom=" ".join(nom.split())[:60], detail=detail, cree_le=_maintenant(),
+        ))
+    return secret
+
+
+def lister_liens_externes(structure_id: str) -> list[dict]:
+    colonnes = [lien_externe.c[n] for n in ("id", "nom", "detail", "cree_le", "dernier_usage")]
+    with _base().connect() as c:
+        lignes = c.execute(select(*colonnes).where(lien_externe.c.structure_id == structure_id).order_by(lien_externe.c.cree_le)).mappings().all()
+    return [{**l, "detail": bool(l["detail"]), **{k: l[k] and l[k].replace(tzinfo=UTC) for k in ("cree_le", "dernier_usage")}} for l in lignes]
+
+
+def supprimer_lien_externe(structure_id: str, identifiant: str) -> None:
+    with _base().begin() as c:
+        c.execute(delete(lien_externe).where(lien_externe.c.id == identifiant, lien_externe.c.structure_id == structure_id))
+
+
+def ouvrir_lien_externe(secret: str) -> tuple[str, bool] | None:
+    """Espace et niveau de détail d'un lien, si la structure est toujours active."""
+    with _base().begin() as c:
+        ligne = c.execute(
+            select(lien_externe.c.id, lien_externe.c.detail, structure.c.espace, func.coalesce(table_gestion.c.statut, "active").label("statut"))
+            .join(structure, structure.c.id == lien_externe.c.structure_id)
+            .outerjoin(table_gestion, table_gestion.c.structure_id == structure.c.id)
+            .where(lien_externe.c.empreinte == hashlib.sha256(secret.encode()).hexdigest())
+        ).first()
+        if ligne is None or ligne.statut != "active":
+            return None
+        c.execute(update(lien_externe).where(lien_externe.c.id == ligne.id).values(dernier_usage=_maintenant()))
+    return ligne.espace, bool(ligne.detail)
 
 
 if __name__ == "__main__":

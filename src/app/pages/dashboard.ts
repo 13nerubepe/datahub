@@ -2,18 +2,21 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { MenuItem, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { MenuModule } from 'primeng/menu';
 import { MessageModule } from 'primeng/message';
 import { SessionService } from '@/app/core/session.service';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, Models, Report, WarehouseApi } from '@/app/core/warehouse.api';
+import { apiError, blobError, Models, Report, saveBlob, WarehouseApi } from '@/app/core/warehouse.api';
+import { ambiance } from '@/app/layout/theme';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
 import { RecentImports } from './recent-imports';
 import { ReportCard } from './report-card';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [RouterLink, ButtonModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
+    imports: [RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -33,11 +36,15 @@ import { ReportCard } from './report-card';
                     </p>
                 </div>
             </div>
-            @if (service.canEdit() && reports().length) {
-                <div class="flex flex-wrap gap-2">
-                    <a pButton severity="secondary" [text]="true" routerLink="/sources" fragment="automatique"><i class="pi pi-clock"></i> Automatiser</a>
-                    <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
-                    <p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" />
+            @if (reports().length) {
+                <div class="flex flex-wrap gap-2 no-print">
+                    <p-menu #menu [model]="exports" [popup]="true" appendTo="body" />
+                    <p-button label="Exporter" icon="pi pi-download" severity="secondary" [outlined]="true" [loading]="exporting()" (onClick)="menu.toggle($event)" />
+                    @if (service.canEdit()) {
+                        <a pButton severity="secondary" [text]="true" routerLink="/sources" fragment="automatique"><i class="pi pi-clock"></i> Automatiser</a>
+                        <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
+                        <p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" />
+                    }
                 </div>
             }
         </div>
@@ -50,9 +57,9 @@ import { ReportCard } from './report-card';
             @if (service.canEdit() && failed(); as f) {
                 <p-message severity="warn" styleClass="mb-5">La dernière mise à jour a échoué, donc les rapports montrent les données précédentes. {{ f.message }}</p-message>
             }
-            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <div class="report-grid grid grid-cols-1 xl:grid-cols-2 gap-5">
                 @for (r of reports(); track r.nom + version()) {
-                    <app-report-card [report]="r" />
+                    <app-report-card [report]="r" (displayed)="shapes.set(r.nom, $event)" />
                 }
             </div>
         } @else if (!service.canEdit()) {
@@ -100,7 +107,7 @@ import { ReportCard } from './report-card';
             </div>
         }
 
-        <app-recent-imports />
+        <app-recent-imports class="no-print" />
     `
 })
 export class Dashboard {
@@ -115,6 +122,34 @@ export class Dashboard {
     version = signal(0);
     failed = computed(() => (this.sync.history()[0]?.statut === 'echouee' ? this.sync.history()[0] : null));
     updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
+
+    /** Forme affichée de chaque rapport, pour que les fichiers exportés ressemblent à l'écran. */
+    shapes = new Map<string, string>();
+    exporting = signal(false);
+    private messages = inject(MessageService);
+
+    exports: MenuItem[] = [
+        { label: 'PowerPoint (.pptx)', icon: 'pi pi-desktop', command: () => this.export('pptx') },
+        { label: 'Excel (.xlsx)', icon: 'pi pi-file-excel', command: () => this.export('xlsx') },
+        { label: 'Imprimer ou PDF', icon: 'pi pi-print', command: () => setTimeout(() => window.print(), 300) },
+        ...(this.service.isManager() ? [{ separator: true }, { label: 'Power BI et autres…', icon: 'pi pi-link', routerLink: ['/connexions-externes'] }] : [])
+    ];
+
+    async export(format: 'pptx' | 'xlsx') {
+        this.exporting.set(true);
+        const shapes = this.reports()
+            .map((r) => `${r.nom}:${this.shapes.get(r.nom) ?? 'barres'}`)
+            .join(',');
+        const { series, nav } = ambiance();
+        try {
+            const file = await firstValueFrom(this.api.exportReports(format, shapes, [...series, nav].map((c) => c.slice(1)).join(',')));
+            saveBlob(file, `Rapports ${this.service.structure()?.nom ?? ''}.${format}`);
+        } catch (e) {
+            this.messages.add({ severity: 'error', summary: 'Export impossible', detail: await blobError(e), life: 9000 });
+        } finally {
+            this.exporting.set(false);
+        }
+    }
 
     constructor() {
         this.load();

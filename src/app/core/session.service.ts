@@ -158,6 +158,11 @@ export const requireEditor: CanActivateFn = () => {
     return !service.user() || service.canEdit() || inject(Router).createUrlTree(['/']);
 };
 
+export const requireManager: CanActivateFn = () => {
+    const service = inject(SessionService);
+    return !service.user() || service.isManager() || inject(Router).createUrlTree(['/']);
+};
+
 /** Session expirée pendant l'utilisation : retour à la page de connexion. */
 export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     const router = inject(Router);

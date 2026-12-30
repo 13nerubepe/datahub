@@ -1,0 +1,33 @@
+/* Menu de chaque ambiance. Les autres couleurs viennent de layout/theme.ts. */
+:root[data-ambiance='prune'] {
+    --nav-background: #38293a;
+    --nav-text: #d9ccd6;
+    --nav-muted: #a893a4;
+    --nav-accent: #ee8f6e;
+
+    &[class*='app-dark'] {
+        --nav-background: #2a1f2b;
+    }
+}
+
+:root[data-ambiance='corail'] {
+    --nav-background: #4a3f48;
+    --nav-text: #e0d7de;
+    --nav-muted: #b5a7b1;
+    --nav-accent: #f2a288;
+
+    &[class*='app-dark'] {
+        --nav-background: #2e272d;
+    }
+}
+
+:root[data-ambiance='sauge'] {
+    --nav-background: #2f3a2a;
+    --nav-text: #d3dac8;
+    --nav-muted: #9aa68c;
+    --nav-accent: #ee8f6e;
+
+    &[class*='app-dark'] {
+        --nav-background: #20281c;
+    }
+}

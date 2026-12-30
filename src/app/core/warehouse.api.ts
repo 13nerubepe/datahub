@@ -204,6 +204,15 @@ export interface Schedule {
     prochaine: string | null;
 }
 
+/** Lien de lecture donné à un autre logiciel, comme Power BI. */
+export interface ExternalLink {
+    id: string;
+    nom: string;
+    detail: boolean;
+    cree_le: string;
+    dernier_usage: string | null;
+}
+
 export interface SentFile {
     nom: string;
     taille: number;
@@ -253,12 +262,38 @@ export class WarehouseApi {
     syncs = () => this.http.get<Sync[]>('/api/syncs');
     start = (mode: SyncMode) => this.http.post('/api/syncs', null, { ...this.options, params: { mode } });
 
+    exportReports = (format: 'pptx' | 'xlsx', formes: string, couleurs: string) => this.http.get('/api/rapports/export', { params: { format, formes, couleurs }, responseType: 'blob' });
+    externalLinks = () => this.http.get<ExternalLink[]>('/api/administration/liens');
+    addExternalLink = (nom: string, detail: boolean) => this.http.post<{ secret: string }>('/api/administration/liens', { nom, detail }, this.options);
+    deleteExternalLink = (id: string) => this.http.delete(`/api/administration/liens/${id}`, this.options);
+
     schedule = () => this.http.get<Schedule>('/api/planification');
     saveSchedule = (plan: Schedule) => this.http.put<Schedule>('/api/planification', plan, this.options);
 
     tables = () => this.http.get<BuiltTable[]>('/api/entrepot');
     rows = (nom: string, debut: number, nombre: number) => this.http.get<Record<string, string | number | null>[]>(`/api/entrepot/${nom}/lignes`, { params: { debut, nombre } });
     chart = (nom: string, axe: string, mesure: string | null, serie: string | null) => this.http.get<ChartData>(`/api/entrepot/${nom}/graphique`, { params: { axe, ...(mesure ? { mesure } : {}), ...(serie ? { serie } : {}) } });
+}
+
+/** Enregistre un fichier reçu du serveur dans les téléchargements. */
+export function saveBlob(blob: Blob, name: string) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/** Même chose que apiError quand la réponse attendue était un fichier. */
+export async function blobError(error: unknown): Promise<string> {
+    if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+        try {
+            return JSON.parse(await error.error.text()).detail;
+        } catch {
+            // Réponse illisible : message général.
+        }
+    }
+    return apiError(error);
 }
 
 export function apiError(error: unknown): string {

@@ -71,7 +71,13 @@ import { LevelMark } from '@/app/layout/component/level-mark';
             </div>
 
             <div class="card">
-                <h2 class="text-xl font-semibold mb-4">Lignes</h2>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h2 class="text-xl font-semibold">Lignes</h2>
+                    <div class="flex flex-wrap gap-2">
+                        <a pButton severity="secondary" [outlined]="true" size="small" download [href]="'/api/entrepot/' + t.nom + '/export?format=xlsx'"><i class="pi pi-file-excel"></i> Excel</a>
+                        <a pButton severity="secondary" [outlined]="true" size="small" download [href]="'/api/entrepot/' + t.nom + '/export?format=csv'"><i class="pi pi-download"></i> CSV</a>
+                    </div>
+                </div>
                 <p-table [value]="rows()" [lazy]="true" [paginator]="t.lignes > 10" [rows]="10" [first]="first()" [totalRecords]="t.lignes" (onPage)="first.set($event.first)" [scrollable]="true">
                     <ng-template #header>
                         <tr>

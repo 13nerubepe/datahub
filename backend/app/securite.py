@@ -17,7 +17,7 @@ DUREE_SESSION = 12 * 3600
 COOKIE = "datahub_session"
 # Adresses utilisables sans être connecté. Tout le reste de l'API demande une session.
 LIBRES = {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription"}
-INVITATION = re.compile(r"/api/(invitations|liens)/[^/]+")
+INVITATION = re.compile(r"/api/(invitations|liens)/[^/]+|/api/flux/[^/]+/[^/]+")
 # Le concepteur a sa propre session, limitée à ces adresses : elle n'ouvre jamais les données d'une structure.
 PLATEFORME = "/api/plateforme"
 PLATEFORME_LIBRES = {f"{PLATEFORME}/session", f"{PLATEFORME}/installation"}

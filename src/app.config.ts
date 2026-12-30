@@ -7,7 +7,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
 import { sessionInterceptor } from './app/core/session.service';
 import { AppTitleStrategy } from './app/core/title.strategy';
-import { DataHubPreset } from './app/layout/theme';
+import { startPreset } from './app/layout/theme';
 import { appRoutes } from './app.routes';
 
 registerLocaleData(localeFr);
@@ -17,7 +17,7 @@ export const appConfig: ApplicationConfig = {
         provideRouter(appRoutes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'enabled' })),
         provideHttpClient(withFetch(), withInterceptors([sessionInterceptor])),
         provideZonelessChangeDetection(),
-        providePrimeNG({ theme: { preset: DataHubPreset, options: { darkModeSelector: '.app-dark' } } }),
+        providePrimeNG({ theme: { preset: startPreset(), options: { darkModeSelector: '.app-dark' } } }),
         { provide: LOCALE_ID, useValue: 'fr' },
         { provide: TitleStrategy, useClass: AppTitleStrategy },
         MessageService,
