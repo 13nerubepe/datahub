@@ -25,6 +25,82 @@
     }
 }
 
+/* Pages d'entrée : connexion, inscription, invitation. */
+.entry {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 2rem 1rem;
+    background: var(--nav-background);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+/* Étapes numérotées : le numéro devient une coche une fois l'étape faite. */
+.steps {
+    display: grid;
+    gap: 1.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: etape;
+
+    li {
+        position: relative;
+        padding-left: 3rem;
+        counter-increment: etape;
+
+        &::before {
+            content: counter(etape);
+            position: absolute;
+            left: 0;
+            top: -0.2rem;
+            display: grid;
+            place-items: center;
+            width: 2rem;
+            height: 2rem;
+            border: 1px solid var(--primary-color);
+            border-radius: 50%;
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+
+        &.done::before {
+            content: '✓';
+            background: var(--primary-color);
+            color: var(--primary-contrast-color);
+        }
+    }
+}
+
+.plain {
+    width: 100%;
+    border-collapse: collapse;
+
+    th,
+    td {
+        padding: 0.6rem 0.9rem;
+        border-bottom: 1px solid var(--surface-border);
+        text-align: left;
+        white-space: nowrap;
+
+        &.text-right {
+            text-align: right;
+        }
+    }
+
+    th {
+        color: var(--text-color-secondary);
+        font-weight: 600;
+    }
+}
+
 /* Chiffres clés sur une seule bande, séparés par des filets. */
 .figures {
     display: grid;

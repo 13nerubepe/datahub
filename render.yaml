@@ -9,11 +9,12 @@ services:
     envVars:
       - key: DATAHUB_EN_LIGNE
         value: "1"
-      # Demandés par Render à la création, jamais écrits sur GitHub.
+      # Demandé par Render à la création, jamais écrit sur GitHub.
       - key: DWH_URL
         sync: false
-      - key: MOT_DE_PASSE_ADMIN
-        sync: false
+      # Mettre 0 pour refuser la création de nouvelles structures.
+      - key: DATAHUB_INSCRIPTIONS
+        value: "1"
       # Créées par Render. Ne pas les changer : les mots de passe des sources deviendraient illisibles.
       - key: CLE_PSEUDO
         generateValue: true

@@ -41,6 +41,7 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Sources</h1>
             <div class="flex flex-wrap gap-2">
+                <a pButton severity="secondary" [outlined]="true" routerLink="/sources/fichiers"><i class="pi pi-upload"></i> Envoyer des fichiers</a>
                 <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter"><i class="pi pi-plus"></i> Ajouter une source</a>
                 <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
             </div>
@@ -53,12 +54,18 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
             <p class="text-muted-color">Lecture des sources…</p>
         }
 
+        @if (loaded() && !drafts().length) {
+            <div class="card"><p>Aucune source pour le moment. Envoyez un fichier Excel ou CSV, ou ajoutez la base de données de votre logiciel.</p></div>
+        }
+
         @for (d of drafts(); track d.source.nom) {
             <div class="card" [id]="d.source.nom">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h2 class="text-xl font-semibold m-0">{{ d.source.libelle }}</h2>
                     @if (d.source.modifiable) {
                         <a pButton severity="secondary" [text]="true" size="small" [routerLink]="['/sources/modifier', d.source.nom]">Modifier la connexion</a>
+                    } @else if (d.source.type === 'envoi') {
+                        <a pButton severity="secondary" [text]="true" size="small" routerLink="/sources/fichiers">Gérer les fichiers</a>
                     }
                 </div>
                 @for (note of d.source.remarques; track note) {

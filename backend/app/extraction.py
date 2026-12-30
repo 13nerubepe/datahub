@@ -15,7 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql, sqlite
 
 from . import fichiers
-from .config import ConfigError, creer_moteur, variable
+from .config import ConfigError, cle_pseudo, creer_moteur, variable
 from .modele import copie
 from .securite import exiger_adresse_publique
 from .selections import TableChoisie
@@ -168,7 +168,7 @@ def _copier_table(source: dict, choix: TableChoisie, connexion: Connection, dwh:
     else:
         dwh.execute(delete(cible))
 
-    secret = variable("CLE_PSEUDO") if masquer else ""
+    secret = cle_pseudo() if masquer else ""
     textes = {c.name for c in cible.c if isinstance(c.type, Text)}
 
     def lignes() -> Iterator[dict]:
@@ -225,7 +225,7 @@ def _copier_fichier(source: dict, choix: TableChoisie, dwh: Connection) -> int:
     if absentes := set(choix.colonnes) - set(entetes):
         raise ConfigError(f"Colonnes disparues de {choix.nom} : {', '.join(sorted(absentes))}.")
     masquer = set(choix.masquer)
-    secret = variable("CLE_PSEUDO") if masquer else ""
+    secret = cle_pseudo() if masquer else ""
     # Tout est gardé en texte : le type est choisi à l'étape de traitement.
     cible = Table(nom_brut(source["nom"], choix.nom), MetaData(), *(Column(e, Text()) for e in entetes if e in choix.colonnes))
     _preparer(cible, masquer, dwh)

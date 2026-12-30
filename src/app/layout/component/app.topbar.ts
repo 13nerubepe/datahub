@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { Router, RouterModule } from '@angular/router';
+import { RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { StyleClassModule } from 'primeng/styleclass';
 import { SessionService } from '@/app/core/session.service';
@@ -43,8 +43,9 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                     </button>
                     <app-configurator />
                 </div>
-                @if (sessionService.session()?.en_ligne) {
-                    <button type="button" aria-label="Se déconnecter" title="Se déconnecter" class="layout-topbar-action" (click)="logout()">
+                @if (sessionService.user(); as user) {
+                    <a routerLink="/structure" class="layout-topbar-user">{{ user.nom }}</a>
+                    <button type="button" aria-label="Se déconnecter" title="Se déconnecter" class="layout-topbar-action" (click)="sessionService.logout()">
                         <i class="pi pi-sign-out"></i>
                     </button>
                 }
@@ -55,12 +56,6 @@ import { LayoutService } from '@/app/layout/service/layout.service';
 export class AppTopbar {
     layoutService = inject(LayoutService);
     sessionService = inject(SessionService);
-    private router = inject(Router);
-
-    async logout() {
-        await this.sessionService.logout();
-        await this.router.navigate(['/connexion']);
-    }
 
     toggleDarkMode() {
         this.layoutService.layoutConfig.update((state) => ({

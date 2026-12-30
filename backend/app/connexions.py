@@ -1,5 +1,6 @@
 """Sources ajoutées par l'utilisateur : connecteurs disponibles, coordonnées et mots de passe chiffrés."""
 
+import hashlib
 import json
 import re
 import threading
@@ -12,9 +13,9 @@ from sqlalchemy import Connection, delete, insert, select
 from sqlalchemy.engine import URL
 
 from . import web
-from .config import ConfigError, coffre, message_sur, sources_fixes
+from .config import PRINCIPAL, ConfigError, coffre, espace_actif, message_sur, sources_fixes
 from .extraction import lister_tables
-from .modele import connexion
+from .modele import connexion, fichier, selection
 from .securite import en_ligne, exiger_adresse_publique
 
 
@@ -170,6 +171,7 @@ def expliquer(erreur: Exception, secrets: list[str] | None = None) -> str:
         (r"NoSuchBucket", "Ce bucket n'existe pas."),
         (r"database .* does not exist|unknown database|cannot open database", "Cette base n'existe pas sur le serveur, ou le compte n'y a pas accès."),
         (r"resolve|getaddrinfo|name or service|nodename", "Adresse du serveur introuvable. Vérifiez qu'elle est bien écrite."),
+        (r"lost connection|server has gone away|connection reset", "Le serveur a coupé la connexion. Votre réseau ou un pare-feu bloque peut-être ce port."),
         (r"refused|refusé", "Le serveur refuse la connexion. Vérifiez le port et que la base est démarrée."),
         (r"time(d)? ?out|unreachable|EndpointConnection|can't connect|connection failed|unable to connect", "Le serveur ne répond pas. Vérifiez l'adresse, le port, le pare-feu ou le groupe de sécurité AWS."),
         (r"\bssl\b|\btls\b", "Le serveur n'accepte pas la connexion chiffrée demandée, ou l'exige."),
@@ -218,7 +220,7 @@ def preparer(saisie: Saisie, nom: str | None, dwh: Connection) -> tuple[str, dic
         if nom not in connexions:
             raise ConfigError("Cette source n'existe pas ou se règle dans le fichier sources.yml.")
         return nom, _nettoyer(saisie, connexions[nom])
-    pris = {"silver", "gold", *(s["nom"] for s in sources_fixes()), *connexions}
+    pris = {"silver", "gold", "fichiers", *(s["nom"] for s in sources_fixes()), *connexions}
     sans_accents = unicodedata.normalize("NFKD", saisie.libelle).encode("ascii", "ignore").decode().lower()
     base = re.sub(r"[^a-z0-9]+", "_", sans_accents).strip("_")[:25].strip("_")
     base = base if re.match(r"[a-z]", base) else f"source_{base}".strip("_")
@@ -240,8 +242,16 @@ def supprimer_connexion(nom: str, dwh: Connection) -> None:
         raise ConfigError("Cette source n'existe pas ou se règle dans le fichier sources.yml.")
 
 
-def toutes_sources(dwh: Connection) -> list[dict]:
-    resultat = [{**s, "modifiable": False} for s in sources_fixes()]
+def toutes_sources(dwh: Connection, exemple: bool = False) -> list[dict]:
+    """Sources de la structure ouverte.
+
+    Celles de sources.yml sont celles de l'ordinateur : seule la première structure les voit d'office.
+    Les autres ne les voient que si elles ont chargé l'exemple.
+    """
+    choisies = set(dwh.scalars(select(selection.c.source).distinct()))
+    resultat = [{**s, "modifiable": False} for s in sources_fixes() if exemple or espace_actif() == PRINCIPAL or s["nom"] in choisies]
+    if etat := [f"{l.nom}:{l.empreinte}" for l in dwh.execute(select(fichier.c.nom, fichier.c.empreinte).order_by(fichier.c.nom))]:
+        resultat.append({"nom": "fichiers", "libelle": "Fichiers envoyés", "type": "envoi", "modifiable": False, "espace": espace_actif(), "etat": etat})
     for c in lire_connexions(dwh):
         source = en_source(c["nom"], c["libelle"], c["connecteur"], c["champs"])
         if c["perdu"]:
@@ -253,7 +263,7 @@ def toutes_sources(dwh: Connection) -> list[dict]:
 # --- Structure des sources, gardée quelques minutes pour ne pas interroger la production à chaque page ---
 
 DUREE, DUREE_ERREUR = 300, 20
-_memoire: dict[str, tuple[float, str, tuple]] = {}
+_memoire: dict[str, tuple[float, tuple]] = {}  # clé : empreinte de toutes les coordonnées, donc jamais partagée par erreur
 _acces = threading.Lock()
 
 
@@ -261,11 +271,12 @@ def structure(source: dict, actualiser: bool = False) -> tuple[list[dict], list[
     """Tables, remarques et message d'erreur éventuel."""
     if source.get("perdu"):
         return [], [], "Le mot de passe enregistré n'est plus lisible, car la clé CLE_SECRETS a changé. Modifiez la source pour le saisir de nouveau."
-    signature = repr({k: v.render_as_string(hide_password=False) if isinstance(v, URL) else v for k, v in source.items()})
+    complet = repr({k: v.render_as_string(hide_password=False) if isinstance(v, URL) else v for k, v in source.items()})
+    signature = hashlib.sha256(complet.encode()).hexdigest()
     with _acces:
-        connue = _memoire.get(source["nom"])
-    if connue and not actualiser and connue[1] == signature and time.monotonic() < connue[0]:
-        return connue[2]
+        connue = _memoire.get(signature)
+    if connue and not actualiser and time.monotonic() < connue[0]:
+        return connue[1]
     try:
         tables, remarques = lister_tables(source)
         resultat, duree = (tables, remarques, None), DUREE
@@ -273,5 +284,8 @@ def structure(source: dict, actualiser: bool = False) -> tuple[list[dict], list[
         secrets = [v for v in (source.get("cle_secrete"), source.get("cle"), source["url"].password if source.get("url") else None) if v]
         resultat, duree = ([], [], expliquer(erreur, secrets)), DUREE_ERREUR
     with _acces:
-        _memoire[source["nom"]] = (time.monotonic() + duree, signature, resultat)
+        maintenant = time.monotonic()
+        for ancienne in [k for k, v in _memoire.items() if v[0] < maintenant]:
+            del _memoire[ancienne]
+        _memoire[signature] = (maintenant + duree, resultat)
     return resultat

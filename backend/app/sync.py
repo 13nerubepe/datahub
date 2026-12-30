@@ -1,6 +1,6 @@
 """Synchronisation : copie des sources, construction des tables, journal.
 
-En ligne de commande : python -m app.sync [--complet]
+En ligne de commande, pour toutes les structures : python -m app.sync [--complet]
 """
 
 import json
@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from filelock import FileLock, Timeout
 from sqlalchemy import insert, update
 
-from .config import RACINE, entrepot
+from .config import RACINE, dans_espace, entrepot, espace_actif
 from .connexions import expliquer, toutes_sources
 from .extraction import copier_source, nom_brut, supprimer_copies_inutiles
 from .modele import journal
@@ -68,9 +68,9 @@ def synchroniser(mode: str = "nouveautes", verrou: FileLock | None = None) -> di
 
 
 def prendre_verrou() -> FileLock:
-    """Empêche deux synchronisations simultanées, même entre l'interface et une tâche planifiée."""
+    """Empêche deux synchronisations simultanées dans une structure, même entre l'interface et une tâche planifiée."""
     (RACINE / "data").mkdir(exist_ok=True)
-    verrou = FileLock(RACINE / "data" / "sync.lock", thread_local=False)
+    verrou = FileLock(RACINE / "data" / f"sync-{espace_actif()}.lock", thread_local=False)
     try:
         verrou.acquire(timeout=0)
     except Timeout as erreur:
@@ -78,17 +78,30 @@ def prendre_verrou() -> FileLock:
     return verrou
 
 
-if __name__ == "__main__":
-    try:
-        bilan = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes")
-    except Exception as erreur:
-        sys.exit(expliquer(erreur))
+def afficher(bilan: dict) -> None:
     if bilan["statut"] != "reussie":
-        sys.exit(f"Échec. {bilan['message']}")
+        print("Échec.", bilan["message"])
+        return
     if not bilan["detail"]["lignes"]:
         print("Aucune table choisie. Ouvrez la page Sources de l'interface.")
     for source, tables in bilan["detail"]["lignes"].items():
         print("Copié depuis", source, ":", ", ".join(f"{table} {n}" for table, n in tables.items()))
     for nom, table in bilan["detail"]["tables"].items():
         print("Construit :", table["niveau"], nom, f"({table['lignes']} lignes)", *table["avertissements"], sep=" ")
-    print("Synchronisation réussie.")
+
+
+if __name__ == "__main__":
+    from .comptes import lister_structures
+
+    echecs = 0
+    for s in lister_structures():
+        print(f"--- {s['nom']}")
+        try:
+            with dans_espace(s["espace"]):
+                resultat = synchroniser("complet" if "--complet" in sys.argv[1:] else "nouveautes")
+            afficher(resultat)
+            echecs += resultat["statut"] != "reussie"
+        except Exception as erreur:  # une structure en échec ne bloque pas les autres
+            print("Échec.", expliquer(erreur))
+            echecs += 1
+    sys.exit(1 if echecs else 0)

@@ -1,14 +1,11 @@
-"""Protection de DataHub quand il est en ligne : mot de passe, session, adresses autorisées.
-
-Sur un ordinateur personnel, rien de cela n'est actif : l'API n'écoute que cet ordinateur.
-"""
+"""Sessions, droits de chaque rôle, et protection supplémentaire quand DataHub est en ligne."""
 
 import hashlib
 import hmac
 import ipaddress
 import os
+import re
 import socket
-import threading
 import time
 from urllib.parse import urlsplit
 
@@ -17,9 +14,10 @@ from sqlalchemy.engine import make_url
 from .config import ConfigError, variable
 
 DUREE_SESSION = 12 * 3600
-MAX_ECHECS, FENETRE = 10, 300  # essais ratés acceptés par tranche de 5 minutes
 COOKIE = "datahub_session"
-LIBRES = {"/api/sante", "/api/session"}
+# Adresses utilisables sans être connecté. Tout le reste de l'API demande une session.
+LIBRES = {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription"}
+INVITATION = re.compile(r"/api/invitations/[^/]+")
 
 EN_TETES = {
     "X-Content-Type-Options": "nosniff",
@@ -36,6 +34,10 @@ def en_ligne() -> bool:
     return os.environ.get("DATAHUB_EN_LIGNE", "").strip() == "1"
 
 
+def inscriptions_ouvertes() -> bool:
+    return os.environ.get("DATAHUB_INSCRIPTIONS", "1").strip() != "0"
+
+
 def hotes_autorises() -> list[str]:
     if not en_ligne():
         return ["localhost", "127.0.0.1"]
@@ -48,8 +50,6 @@ def verifier_configuration() -> None:
     """Refuse de démarrer en ligne si un réglage de sécurité manque."""
     if not en_ligne():
         return
-    if len(variable("MOT_DE_PASSE_ADMIN")) < 12:
-        raise ConfigError("MOT_DE_PASSE_ADMIN doit contenir au moins 12 caractères.")
     variable("CLE_PSEUDO")
     variable("CLE_SECRETS")
     if make_url(variable("DWH_URL")).get_backend_name() == "sqlite":
@@ -61,38 +61,44 @@ def verifier_configuration() -> None:
 # --- Session --------------------------------------------------------------------------------------
 
 
-def _signature(expiration: str) -> str:
-    # Changer le mot de passe ou la clé ferme toutes les sessions.
-    cle = hashlib.sha256(f"session|{variable('CLE_SECRETS')}|{variable('MOT_DE_PASSE_ADMIN')}".encode()).digest()
-    return hmac.new(cle, expiration.encode(), hashlib.sha256).hexdigest()
+def _signature(contenu: str) -> str:
+    cle = hashlib.sha256(f"session|{variable('CLE_SECRETS')}".encode()).digest()
+    return hmac.new(cle, contenu.encode(), hashlib.sha256).hexdigest()
 
 
-def creer_session() -> str:
-    expiration = str(int(time.time()) + DUREE_SESSION)
-    return f"{expiration}.{_signature(expiration)}"
+def creer_session(identifiant: str, version: int) -> str:
+    contenu = f"{identifiant}.{version}.{int(time.time()) + DUREE_SESSION}"
+    return f"{contenu}.{_signature(contenu)}"
 
 
-def session_valide(jeton: str | None) -> bool:
-    expiration, _, signature = (jeton or "").partition(".")
-    return expiration.isdecimal() and hmac.compare_digest(signature.encode(), _signature(expiration).encode()) and int(expiration) > time.time()
+def lire_session(jeton: str | None) -> tuple[str, int] | None:
+    """Identifiant et version du compte, si la session est authentique et n'a pas expiré."""
+    contenu, _, signature = (jeton or "").rpartition(".")
+    if not contenu or not hmac.compare_digest(signature.encode(), _signature(contenu).encode()):
+        return None
+    identifiant, version, expiration = contenu.split(".")
+    return (identifiant, int(version)) if int(expiration) > time.time() else None
 
 
-_echecs: list[float] = []
-_acces = threading.Lock()
+# --- Droits ---------------------------------------------------------------------------------------
+
+LECTURE = re.compile(r"/api/(entrepot|rapports|syncs|structure|moi)(/.*)?")
+RESPONSABLE = re.compile(r"/api/membres(/.*)?")
 
 
-def verifier_mot_de_passe(propose: str) -> bool:
-    """Renvoie False si le mot de passe est faux. Bloque quelques minutes après trop d'essais."""
-    with _acces:
-        maintenant = time.monotonic()
-        _echecs[:] = [t for t in _echecs if maintenant - t < FENETRE]
-        if len(_echecs) >= MAX_ECHECS:
-            raise ConfigError("Trop d'essais. Réessayez dans 5 minutes.")
-        if hmac.compare_digest(propose.encode(), variable("MOT_DE_PASSE_ADMIN").encode()):
-            _echecs.clear()
-            return True
-        _echecs.append(maintenant)
+def libre(chemin: str) -> bool:
+    return chemin in LIBRES or INVITATION.fullmatch(chemin) is not None
+
+
+def autorise(role: str, methode: str, chemin: str) -> bool:
+    """Responsable : tout. Éditeur : tout sauf la structure et ses membres. Lecteur : consulter les résultats."""
+    if chemin.startswith("/api/moi"):
+        return True
+    if role == "responsable":
+        return True
+    if RESPONSABLE.fullmatch(chemin) or (chemin.startswith("/api/structure") and methode not in ("GET", "HEAD")):
         return False
+    return role == "editeur" or (role == "lecteur" and methode in ("GET", "HEAD") and LECTURE.fullmatch(chemin) is not None)
 
 
 # --- Adresses contactées --------------------------------------------------------------------------

@@ -1,70 +1,131 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
-import { DatasetStore } from '@/app/core/dataset.store';
-import { FileSizePipe } from '@/app/core/file-size.pipe';
+import { SessionService } from '@/app/core/session.service';
+import { SyncService } from '@/app/core/sync.service';
+import { apiError, Models, Report, WarehouseApi } from '@/app/core/warehouse.api';
+import { StructureBadge } from '@/app/layout/component/structure-badge';
+import { ReportCard } from './report-card';
 
+/** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [RouterLink, ButtonModule, MessageModule, DatePipe, DecimalPipe, FileSizePipe],
+    imports: [RouterLink, ButtonModule, MessageModule, ReportCard, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
-            <h1 class="text-2xl font-semibold">Tableau de bord</h1>
-            <a pButton routerLink="/importer"><i class="pi pi-upload"></i> Importer un CSV</a>
-        </div>
-
-        @if (store.error()) {
-            <p-message severity="error" styleClass="mb-6">{{ store.error() }}</p-message>
-        }
-
-        <div class="figures">
-            @for (stat of stats(); track stat.label) {
-                <div>
-                    <div class="text-muted-color mb-1">{{ stat.label }}</div>
-                    <div class="text-2xl font-semibold tabular-nums">{{ stat.value }}</div>
+            <div class="flex items-center gap-4 min-w-0">
+                <app-structure-badge [size]="52" />
+                <div class="min-w-0">
+                    <h1 class="text-2xl font-semibold break-words">{{ service.structure()?.nom ?? 'Tableau de bord' }}</h1>
+                    <p class="flex flex-wrap gap-x-4 text-muted-color">
+                        @if (service.structure(); as s) {
+                            <span>{{ s.precision || s.secteur_libelle }}</span>
+                            @if (s.ville) {
+                                <span>{{ s.ville }}</span>
+                            }
+                        }
+                        @if (updated(); as date) {
+                            <span>Données du {{ date | date: "d MMMM 'à' HH:mm" }}</span>
+                        }
+                    </p>
+                </div>
+            </div>
+            @if (service.canEdit() && reports().length) {
+                <div class="flex flex-wrap gap-2">
+                    <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
+                    <p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" />
                 </div>
             }
         </div>
 
-        <div class="card">
-            <h2 class="text-xl font-semibold mb-4">Derniers imports</h2>
-            @if (!store.loaded()) {
-                <p class="text-muted-color">Chargement…</p>
-            } @else {
-                @for (d of recent(); track d.id) {
-                    <a [routerLink]="['/jeux', d.id]" class="flex items-center justify-between gap-4 py-3 border-b border-surface last:border-0 hover:text-primary">
-                        <span class="min-w-0">
-                            <span class="block font-medium truncate">{{ d.name }}</span>
-                            <span class="flex flex-wrap gap-x-5 text-sm text-muted-color"
-                                ><span>{{ d.category }}</span
-                                ><span>{{ d.rowCount | number }} lignes</span><span>{{ d.fileSize | fileSize }}</span></span
-                            >
-                        </span>
-                        <span class="text-sm text-muted-color whitespace-nowrap">{{ d.createdAt | date: 'd MMM y' }}</span>
-                    </a>
-                } @empty {
-                    <p class="text-muted-color m-0">Aucun jeu de données pour le moment. Importez un premier fichier CSV pour le retrouver ici.</p>
+        @if (error()) {
+            <p-message severity="error" styleClass="mb-6">{{ error() }}</p-message>
+        } @else if (!loaded()) {
+            <p class="text-muted-color">Chargement…</p>
+        } @else if (reports().length) {
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                @for (r of reports(); track r.nom + version()) {
+                    <app-report-card [report]="r" />
                 }
-            }
-        </div>
+            </div>
+        } @else if (!service.canEdit()) {
+            <div class="card"><p>Aucun rapport n'est encore prêt. Le responsable de votre structure doit d'abord ajouter les données.</p></div>
+        } @else if (models(); as m) {
+            <div class="card">
+                <h2 class="text-xl font-semibold mb-1">Deux étapes avant vos premiers rapports</h2>
+                <p class="text-muted-color mb-6">Comptez quelques minutes si vos données sont dans un fichier Excel ou CSV.</p>
+                <ol class="steps">
+                    <li [class.done]="m.tables.length">
+                        <h3 class="font-semibold">Ajoutez vos données</h3>
+                        @if (m.tables.length) {
+                            <p class="text-muted-color mb-3">C'est fait : {{ m.tables.length }} {{ m.tables.length > 1 ? 'tables copiées' : 'table copiée' }}.</p>
+                            <a pButton severity="secondary" [outlined]="true" size="small" routerLink="/sources/fichiers">Ajouter d'autres données</a>
+                        } @else {
+                            <p class="text-muted-color mb-3">Envoyez un fichier, ou connectez la base de données de votre logiciel.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <a pButton routerLink="/sources/fichiers"><i class="pi pi-upload"></i> Envoyer un fichier</a>
+                                <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter">Connecter une base</a>
+                            </div>
+                        }
+                    </li>
+                    <li>
+                        <h3 class="font-semibold">Indiquez où se trouve chaque information</h3>
+                        <p class="text-muted-color mb-3">DataHub reconnaît la plupart des colonnes, et vous corrigez si besoin.</p>
+                        <a pButton routerLink="/rapports" [class.p-disabled]="!m.tables.length" [attr.aria-disabled]="!m.tables.length" [attr.tabindex]="m.tables.length ? null : -1">Préparer mes rapports</a>
+                    </li>
+                </ol>
+            </div>
+            <div class="card">
+                <h2 class="text-xl font-semibold mb-1">Ce que vous obtiendrez</h2>
+                <p class="text-muted-color mb-5">Rapports préparés pour : {{ m.secteur }}</p>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-6">
+                    @for (f of m.fiches; track f.id) {
+                        <div>
+                            <h3 class="font-semibold mb-2">{{ f.titre }}</h3>
+                            <ul class="flex flex-col gap-1 text-muted-color">
+                                @for (r of f.rapports; track r) {
+                                    <li>{{ r }}</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
     `
 })
 export class Dashboard {
-    store = inject(DatasetStore);
+    private api = inject(WarehouseApi);
+    service = inject(SessionService);
+    sync = inject(SyncService);
 
-    recent = computed(() => this.store.datasets().slice(0, 5));
+    reports = signal<Report[]>([]);
+    models = signal<Models | null>(null);
+    loaded = signal(false);
+    error = signal('');
+    version = signal(0);
+    updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
 
-    stats = computed(() => {
-        const list = this.store.datasets();
-        const sum = (pick: (d: (typeof list)[number]) => number) => list.reduce((total, d) => total + pick(d), 0);
-        const cells = sum((d) => d.rowCount * d.columns.length);
-        const missing = sum((d) => d.columns.reduce((t, c) => t + c.missing, 0));
-        return [
-            { label: 'Jeux de données', value: list.length.toLocaleString('fr') },
-            { label: 'Lignes au total', value: sum((d) => d.rowCount).toLocaleString('fr') },
-            { label: 'Catégories', value: this.store.categories().length.toLocaleString('fr') },
-            { label: 'Cellules remplies', value: cells ? (1 - missing / cells).toLocaleString('fr', { style: 'percent', maximumFractionDigits: 1 }) : '–' }
-        ];
-    });
+    constructor() {
+        this.load();
+    }
+
+    private async load() {
+        try {
+            const [reports] = await Promise.all([firstValueFrom(this.api.reports()), this.sync.refresh()]);
+            this.reports.set(reports);
+            if (!reports.length && this.service.canEdit()) this.models.set(await firstValueFrom(this.api.models()));
+            this.loaded.set(true);
+        } catch (e) {
+            this.error.set(apiError(e));
+        }
+    }
+
+    async refresh() {
+        await this.sync.run('nouveautes');
+        this.version.update((v) => v + 1);
+        await this.load();
+    }
 }

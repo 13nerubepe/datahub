@@ -1,6 +1,6 @@
 """Tables techniques de DataHub. Les données sont dans bronze_* (copies), silver_* (nettoyées) et gold_* (résumées)."""
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table, Text
 
 technique = MetaData()
 
@@ -46,4 +46,53 @@ assistant = Table(
     Column("id", Integer, primary_key=True),
     Column("definition", Text, nullable=False),  # JSON : adresse et modèle
     Column("cle", Text, nullable=False),  # chiffrée avec CLE_SECRETS
+)
+# Fiches métier remplies par l'utilisateur : où se trouve chaque information.
+modele_metier = Table(
+    "modele_metier", technique,
+    Column("fiche", String(40), primary_key=True),
+    Column("definition", Text, nullable=False),  # JSON : voir metiers.OrigineFiche
+)
+# Fichiers envoyés depuis le navigateur. Ils sont dans l'entrepôt, donc jamais mélangés entre structures.
+fichier = Table(
+    "fichier", technique,
+    Column("nom", String(150), primary_key=True),
+    Column("taille", Integer, nullable=False),
+    Column("empreinte", String(64), nullable=False),
+    Column("ajoute_le", DateTime, nullable=False),  # UTC
+    Column("contenu", LargeBinary, nullable=False),
+)
+
+# --- Comptes : rangés à part des entrepôts ----------------------------------------------------------
+
+comptes = MetaData()
+
+structure = Table(
+    "structure", comptes,
+    Column("id", String(12), primary_key=True),
+    Column("espace", String(40), nullable=False, unique=True),  # entrepôt propre à la structure
+    Column("nom", String(100), nullable=False),
+    Column("secteur", String(40), nullable=False),
+    Column("definition", Text, nullable=False),  # JSON : voir comptes.Structure
+    Column("creee_le", DateTime, nullable=False),
+)
+utilisateur = Table(
+    "utilisateur", comptes,
+    Column("id", String(12), primary_key=True),
+    Column("structure_id", String(12), ForeignKey("structure.id"), nullable=False),
+    Column("nom", String(100), nullable=False),
+    Column("email", String(200), nullable=False, unique=True),
+    Column("mot_de_passe", String(200), nullable=False),  # empreinte scrypt
+    Column("role", String(12), nullable=False),  # responsable, editeur, lecteur
+    Column("version", Integer, nullable=False),  # augmente pour fermer les sessions ouvertes
+    Column("cree_le", DateTime, nullable=False),
+)
+invitation = Table(
+    "invitation", comptes,
+    Column("id", String(12), primary_key=True),
+    Column("empreinte", String(64), nullable=False, unique=True),  # le lien lui-même n'est pas gardé
+    Column("structure_id", String(12), ForeignKey("structure.id"), nullable=False),
+    Column("role", String(12), nullable=False),
+    Column("pour", String(200), nullable=False),
+    Column("expire_le", DateTime, nullable=False),
 )

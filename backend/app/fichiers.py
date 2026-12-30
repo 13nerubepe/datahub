@@ -4,11 +4,14 @@ Chaque fichier (ou chaque feuille d'un classeur Excel) devient une table.
 """
 
 import csv
+import hashlib
 import io
 import math
+import re
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 
@@ -17,9 +20,11 @@ import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
 from botocore.config import Config
+from sqlalchemy import Connection, LargeBinary, delete, func, insert, select
 
 from . import web
-from .config import DELAI, RACINE, ConfigError
+from .config import DELAI, RACINE, ConfigError, ouvrir_espace
+from .modele import fichier as envoye
 from .securite import en_ligne, exiger_adresse_publique
 
 EXTENSIONS = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet", ".json")
@@ -37,7 +42,7 @@ class Fichier:
 
 
 def _chercher(source: dict) -> tuple[list[Fichier], list[str]]:
-    trouves = _dans_s3(source) if source["type"] == "s3" else _dans_dossier(source)
+    trouves = {"s3": _dans_s3, "envoi": _envoyes}.get(source["type"], _dans_dossier)(source)
     liste = list(islice(trouves, MAX_FICHIERS + 1))
     remarques = [f"Seuls les {MAX_FICHIERS} premiers fichiers sont affichés. Précisez un sous-dossier."] if len(liste) > MAX_FICHIERS else []
     return liste[:MAX_FICHIERS], remarques
@@ -65,6 +70,55 @@ def _fichier_local(nom: str, chemin: Path) -> Fichier:
             return f.read() if limite is None else f.read(limite)
 
     return Fichier(nom, chemin.stat().st_size, lire)
+
+
+def _envoyes(source: dict) -> Iterable[Fichier]:
+    """Fichiers envoyés depuis le navigateur, gardés dans l'entrepôt de la structure."""
+    moteur = ouvrir_espace(source["espace"])
+
+    def lecteur(nom: str) -> Callable[[int | None], bytes]:
+        def lire(limite: int | None) -> bytes:
+            contenu = envoye.c.contenu if limite is None else func.substr(envoye.c.contenu, 1, limite, type_=LargeBinary)
+            with moteur.connect() as connexion:
+                return bytes(connexion.scalar(select(contenu).where(envoye.c.nom == nom)) or b"")
+
+        return lire
+
+    with moteur.connect() as connexion:
+        presents = connexion.execute(select(envoye.c.nom, envoye.c.taille).order_by(envoye.c.nom)).all()
+    for nom, taille in presents:
+        yield Fichier(nom, taille, lecteur(nom))
+
+
+MAX_TOTAL = (100 if en_ligne() else 1000) * 1024 * 1024
+
+
+def recevoir(nom: str, contenu: bytes, dwh: Connection) -> str:
+    """Enregistre un fichier envoyé. Le même nom remplace l'ancien fichier."""
+    # Le nom devient un nom de table : ni dossier, ni caractère de séparation.
+    propre = " ".join(re.sub(r"[/\\\x00-\x1f]+", " ", nom).split())
+    if Path(propre).suffix.lower() not in EXTENSIONS:
+        raise ConfigError("Format non pris en charge. Envoyez un fichier Excel (.xlsx), CSV, Parquet ou JSON.")
+    if not 5 <= len(propre) <= 120:
+        raise ConfigError("Le nom du fichier est trop long. Raccourcissez-le.")
+    if not contenu:
+        raise ConfigError("Ce fichier est vide.")
+    autres = dwh.scalar(select(func.coalesce(func.sum(envoye.c.taille), 0)).where(envoye.c.nom != propre))
+    if autres + len(contenu) > MAX_TOTAL:
+        raise ConfigError(f"L'espace réservé aux fichiers est plein ({MAX_TOTAL // 1024 // 1024} Mo). Retirez d'anciens fichiers.")
+    try:
+        structure = _structure(Fichier(propre, len(contenu), lambda limite: contenu if limite is None else contenu[:limite]), {}, Path(propre).suffix.lower())
+    except ConfigError:
+        raise
+    except Exception as erreur:
+        raise ConfigError(f"{propre} est illisible. Ouvrez-le, enregistrez-le de nouveau, puis réessayez.") from erreur
+    if not structure:
+        raise ConfigError(f"{propre} ne contient aucune colonne.")
+    dwh.execute(delete(envoye).where(envoye.c.nom == propre))
+    dwh.execute(insert(envoye).values(
+        nom=propre, taille=len(contenu), empreinte=hashlib.sha256(contenu).hexdigest(), ajoute_le=datetime.now(UTC).replace(tzinfo=None), contenu=contenu,
+    ))
+    return propre
 
 
 def _dans_s3(source: dict) -> Iterable[Fichier]:

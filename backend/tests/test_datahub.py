@@ -14,7 +14,7 @@ os.environ.setdefault("CLE_PSEUDO", "cle-de-test")
 os.environ.setdefault("CLE_SECRETS", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 os.environ["DATAHUB_TEST"] = "1"
 
-from app import EDA, config, connexions, demo, extraction, fichiers, sync  # noqa: E402
+from app import EDA, comptes, config, connexions, demo, extraction, fichiers, sync  # noqa: E402
 from app.api import app  # noqa: E402
 
 
@@ -25,24 +25,41 @@ def bases(tmp_path, monkeypatch):
         monkeypatch.setenv(nom, os.environ.get(f"TEST_{nom}", f"sqlite:///{(tmp_path / nom).as_posix()}.db"))
     for module in (demo, fichiers, sync):
         monkeypatch.setattr(module, "RACINE", tmp_path)
-    monkeypatch.setattr(config, "_entrepot", None)
+    config.fermer_tout()
     connexions._memoire.clear()
-    b, m, dwh = demo.moteur_demo("SOURCE_BOUTIQUE_URL"), demo.moteur_demo("SOURCE_MAGASIN_URL"), config.entrepot()
-    anciennes = MetaData()
-    anciennes.reflect(dwh)
-    anciennes.drop_all(dwh)
-    dwh.dispose()
-    monkeypatch.setattr(config, "_entrepot", None)
+    comptes._essais.clear()
+    b, m = demo.moteur_demo("SOURCE_BOUTIQUE_URL"), demo.moteur_demo("SOURCE_MAGASIN_URL")
+    if os.environ["DWH_URL"].startswith("postgres"):
+        nettoyage = config.creer_moteur(os.environ["DWH_URL"])
+        with nettoyage.begin() as c:
+            for schema in c.scalars(text("SELECT nspname FROM pg_namespace WHERE nspname = 'comptes' OR nspname LIKE 'structure\\_%' OR nspname = 'public'")).all():
+                c.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+            c.exec_driver_sql('CREATE SCHEMA "public"')
+        nettoyage.dispose()
     demo.creer_sources(b, m)
-    dwh = config.entrepot()
-    yield b, m, dwh
-    for moteur in (b, m, dwh):
+    # Les tests qui appellent directement le moteur travaillent dans l'entrepôt de la première structure.
+    with config.dans_espace(config.PRINCIPAL):
+        yield b, m, config.entrepot()
+    for moteur in (b, m):
         moteur.dispose()
+    config.fermer_tout()
+
+
+MOT_DE_PASSE = "sept-lapins-bleus"
+
+
+def inscrire(nom="Boutique Test", secteur="boutique", base_url="http://localhost", **structure):
+    """Nouvelle structure, et son responsable connecté."""
+    client = TestClient(app, base_url=base_url, headers={"X-DataHub": "1"})
+    email = f"{nom.split()[0].lower()}@exemple.com"
+    reponse = client.post("/api/inscription", json={"nom": "Awa Ndi", "email": email, "mot_de_passe": MOT_DE_PASSE, "structure": {"nom": nom, "secteur": secteur, **structure}})
+    assert reponse.status_code == 201, reponse.text
+    return client
 
 
 @pytest.fixture
 def api(bases):
-    return TestClient(app, base_url="http://localhost", headers={"X-DataHub": "1"})
+    return inscrire()
 
 
 @pytest.fixture
@@ -221,16 +238,15 @@ def test_exploration(bases, exemple):
     assert exemple.get("/api/entrepot/ventes/graphique?axe=pirate").status_code == 400
 
 
-def test_premiere_ouverture_simultanee(api, monkeypatch, tmp_path):
-    monkeypatch.setenv("DWH_URL", f"sqlite:///{(tmp_path / 'neuf').as_posix()}.db")
-    monkeypatch.setattr(config, "_entrepot", None)
+def test_premiere_ouverture_simultanee(bases):
     with ThreadPoolExecutor(8) as taches:
-        assert {r.status_code for r in taches.map(lambda _: api.get("/api/recettes"), range(8))} == {200}
-    config.entrepot().dispose()
+        assert len(set(map(id, taches.map(lambda _: config.ouvrir_espace("structure_0123456789ab"), range(8))))) == 1
+    assert valeur(config.ouvrir_espace("structure_0123456789ab"), "SELECT COUNT(*) FROM recette") == 0
 
 
 def test_protections_api(bases, exemple):
-    assert TestClient(app, base_url="http://localhost").post("/api/syncs").status_code == 403
+    sans_en_tete = TestClient(app, base_url="http://localhost", cookies=dict(exemple.cookies))
+    assert sans_en_tete.get("/api/syncs").status_code == 200 and sans_en_tete.post("/api/syncs").status_code == 403
     assert TestClient(app, base_url="http://pirate.example").get("/api/syncs").status_code == 400
     verrou = sync.prendre_verrou()
     assert exemple.post("/api/syncs").status_code == 409

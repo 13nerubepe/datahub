@@ -2,9 +2,12 @@
 
 import base64
 import hashlib
+import hmac
 import os
 import re
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import yaml
@@ -13,7 +16,7 @@ from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import URL, make_url
 
-from .modele import technique
+from .modele import comptes, technique
 
 RACINE = Path(__file__).resolve().parent.parent
 NOM_VALIDE = re.compile(r"[a-z][a-z0-9_]*")
@@ -109,33 +112,127 @@ def _transactions_sqlite(moteur: Engine) -> None:
         connexion.exec_driver_sql("BEGIN")
 
 
-_entrepot: Engine | None = None
-_ouverture = threading.Lock()
+# --- Espaces : un entrepôt séparé par structure ------------------------------------------------------
+#
+# SQLite : un fichier par structure. PostgreSQL : un schéma par structure, dans la même base.
+
+PRINCIPAL = "entrepot"  # entrepôt d'origine de cet ordinateur, repris par la première structure
+COMPTES = "comptes"
+ESPACE_VALIDE = re.compile(r"entrepot|comptes|structure_[0-9a-f]{12}")
+
+_espace: ContextVar[str] = ContextVar("espace")
+_ouverts: dict[str, Engine] = {}
+_postgres: Engine | None = None
+_ouverture = threading.RLock()
 
 
-def entrepot() -> Engine:
-    """Ouvre l'entrepôt une seule fois et crée ses tables techniques, même si plusieurs requêtes arrivent ensemble."""
-    global _entrepot
+def espace_actif() -> str:
+    try:
+        return _espace.get()
+    except LookupError as erreur:  # ne jamais deviner la structure : mieux vaut s'arrêter
+        raise ConfigError("Aucune structure n'est ouverte.") from erreur
+
+
+@contextmanager
+def dans_espace(nom: str):
+    jeton = _espace.set(nom)
+    try:
+        yield
+    finally:
+        _espace.reset(jeton)
+
+
+def _schema(espace: str) -> str:
+    return "public" if espace == PRINCIPAL else espace
+
+
+def chemin_sqlite(espace: str) -> Path:
+    principal = (RACINE / make_url(variable("DWH_URL")).database).resolve()
+    return principal if espace == PRINCIPAL else principal.parent / ("comptes.db" if espace == COMPTES else f"structures/{espace}.db")
+
+
+def _racine_postgres(adresse: str) -> Engine:
+    global _postgres
+    if _postgres is None:
+        # Sans requêtes préparées, DataHub fonctionne aussi derrière un répartiteur de connexions (Neon, Supabase).
+        _postgres = creer_moteur(adresse, options={"prepare_threshold": None})
+
+        @event.listens_for(_postgres, "begin")
+        def placer(connexion):
+            # À chaque transaction : une connexion réutilisée ne garde jamais l'espace de la structure précédente.
+            if espace := connexion.get_execution_options().get("espace"):
+                connexion.exec_driver_sql(f'SET LOCAL search_path TO "{_schema(espace)}"')
+
+    return _postgres
+
+
+def ouvrir_espace(espace: str) -> Engine:
+    """Ouvre un espace une seule fois et crée ses tables techniques, même si plusieurs requêtes arrivent ensemble."""
+    if not ESPACE_VALIDE.fullmatch(espace):
+        raise ConfigError("Espace invalide.")
     with _ouverture:
-        if _entrepot is None:
+        if espace not in _ouverts:
             adresse = variable("DWH_URL")
-            # Sans requêtes préparées, DataHub fonctionne aussi derrière un répartiteur de connexions (Neon, Supabase).
-            moteur = creer_moteur(adresse, options={"prepare_threshold": None} if adresse.startswith("postgres") else None)
-            if moteur.dialect.name == "sqlite":
+            if make_url(adresse).get_backend_name() == "sqlite":
+                moteur = creer_moteur(URL.create("sqlite", database=str(chemin_sqlite(espace))))
                 _transactions_sqlite(moteur)
                 # Permet de consulter l'entrepôt pendant une synchronisation.
                 with moteur.connect() as connexion:
                     connexion.connection.execute("PRAGMA journal_mode = WAL")
-            technique.create_all(moteur)
-            _entrepot = moteur
-        return _entrepot
+            else:
+                racine = _racine_postgres(adresse)
+                with racine.begin() as connexion:
+                    connexion.exec_driver_sql(f'CREATE SCHEMA IF NOT EXISTS "{_schema(espace)}"')
+                moteur = racine.execution_options(espace=espace)
+            (comptes if espace == COMPTES else technique).create_all(moteur)
+            _ouverts[espace] = moteur
+        return _ouverts[espace]
+
+
+def entrepot() -> Engine:
+    """Entrepôt de la structure de l'utilisateur connecté."""
+    return ouvrir_espace(espace_actif())
+
+
+def effacer_espace(espace: str) -> None:
+    """Efface définitivement l'entrepôt d'une structure."""
+    moteur = ouvrir_espace(espace)
+    with _ouverture:
+        if moteur.dialect.name == "sqlite":
+            moteur.dispose()
+            chemin = chemin_sqlite(espace)
+            for suffixe in ("", "-wal", "-shm"):
+                chemin.with_name(chemin.name + suffixe).unlink(missing_ok=True)
+        else:
+            with _racine_postgres(variable("DWH_URL")).begin() as connexion:
+                connexion.exec_driver_sql(f'DROP SCHEMA "{_schema(espace)}" CASCADE')
+                if espace == PRINCIPAL:
+                    connexion.exec_driver_sql('CREATE SCHEMA "public"')
+        _ouverts.pop(espace)
+
+
+def fermer_tout() -> None:
+    global _postgres
+    with _ouverture:
+        for moteur in _ouverts.values():
+            moteur.dispose()
+        _ouverts.clear()
+        if _postgres is not None:
+            _postgres.dispose()
+        _postgres = None
+
+
+def cle_pseudo() -> str:
+    """Clé de pseudonymisation propre à la structure : deux structures ne peuvent pas rapprocher leurs clients."""
+    cle, espace = variable("CLE_PSEUDO"), espace_actif()
+    return cle if espace == PRINCIPAL else hmac.new(cle.encode(), espace.encode(), hashlib.sha256).hexdigest()
 
 
 def sources_fixes(chemin: Path = RACINE / "sources.yml") -> list[dict]:
     """Sources déclarées dans sources.yml. Celles que l'utilisateur ajoute sont dans connexions.py."""
     sources = yaml.safe_load(chemin.read_text(encoding="utf-8")) or []
     for source in sources:
-        if not NOM_VALIDE.fullmatch(source["nom"]) or source["nom"] in ("silver", "gold"):
+        if not NOM_VALIDE.fullmatch(source["nom"]) or source["nom"] in ("silver", "gold", "fichiers"):
             raise ConfigError(f"Nom de source invalide : {source['nom']} (minuscules, chiffres et _ seulement).")
         if source["type"] not in ("base", "csv"):
             raise ConfigError(f"Type inconnu pour la source {source['nom']} : {source['type']}.")

@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 from moto.server import ThreadedMotoServer
 from sqlalchemy import make_url, text
-from test_datahub import api, bases, choisir, reussie, valeur  # noqa: F401
+from test_datahub import MOT_DE_PASSE, api, bases, choisir, reussie, valeur  # noqa: F401
 
 from app import config, connexions, demo
 
@@ -115,6 +115,9 @@ def test_mot_de_passe_protege(bases, api, s3):
 def test_cle_perdue(bases, api, s3, monkeypatch):
     api.post("/api/connexions", json={"libelle": "Bucket", "connecteur": "s3", "champs": s3})
     monkeypatch.setenv("CLE_SECRETS", "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=")
+    # Les sessions sont fermées aussi : il faut se reconnecter.
+    assert api.get("/api/sources").status_code == 401
+    api.post("/api/session", json={"email": "boutique@exemple.com", "mot_de_passe": MOT_DE_PASSE})
     source = next(s for s in api.get("/api/sources").json() if s["nom"] == "bucket")
     assert "saisir de nouveau" in source["erreur"]
 

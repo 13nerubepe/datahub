@@ -74,6 +74,23 @@
         display: none;
     }
 
+    .layout-topbar-user {
+        display: flex;
+        align-items: center;
+        margin-left: 0.5rem;
+        color: var(--text-color);
+        font-weight: 500;
+        white-space: nowrap;
+
+        &:hover {
+            color: var(--primary-color);
+        }
+
+        @media (max-width: 991px) {
+            display: none;
+        }
+    }
+
     .layout-topbar-actions {
         margin-left: auto;
         display: flex;

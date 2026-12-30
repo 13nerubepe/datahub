@@ -8,8 +8,9 @@ import { ChartModule } from 'primeng/chart';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
+import { chartOptions, toChart } from '@/app/core/chart';
+import { SessionService } from '@/app/core/session.service';
 import { apiError, BuiltTable, ChartData, WarehouseApi } from '@/app/core/warehouse.api';
-import { chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
 import { LevelMark } from '@/app/layout/component/level-mark';
 
@@ -22,7 +23,9 @@ import { LevelMark } from '@/app/layout/component/level-mark';
                 <div class="flex flex-wrap items-center gap-3">
                     <app-level-mark [level]="t.niveau" />
                     <p-select [options]="choices()" optionLabel="label" optionValue="value" [ngModel]="t.nom" (ngModelChange)="open($event)" ariaLabel="Table" styleClass="w-72 max-w-full" />
-                    <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', t.nom]">Modifier</a>
+                    @if (session.canEdit()) {
+                        <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', t.nom]">Modifier</a>
+                    }
                 </div>
             }
         </div>
@@ -34,7 +37,9 @@ import { LevelMark } from '@/app/layout/component/level-mark';
         } @else if (!tables().length) {
             <div class="card">
                 <p class="mb-6">Aucune table n'est construite. Choisissez vos données, puis décrivez les tables que vous voulez obtenir.</p>
-                <a pButton routerLink="/traitement">Commencer</a>
+                @if (session.canEdit()) {
+                    <a pButton routerLink="/traitement">Commencer</a>
+                }
             </div>
         }
 
@@ -87,6 +92,7 @@ export class Warehouse {
     private api = inject(WarehouseApi);
     private router = inject(Router);
     private layout = inject(LayoutService);
+    session = inject(SessionService);
 
     /** Table lue dans l'adresse (?table=ventes). */
     table = input<string>();
@@ -115,29 +121,10 @@ export class Warehouse {
     chartData = computed(() => {
         const c = this.chart();
         if (!c) return undefined;
-        const { series } = chartColors(this.layout.isDarkTheme());
-        const month = new Intl.DateTimeFormat('fr', { month: 'short', year: '2-digit' });
-        return {
-            labels: c.libelles.map((l) => (c.par_mois ? month.format(new Date(`${l}-01T00:00`)) : l.length > 24 ? `${l.slice(0, 23)}…` : l)),
-            datasets: c.series.map((s, i) => ({ label: s.nom ?? this.measure() ?? 'Lignes', data: s.valeurs, backgroundColor: series[i], maxBarThickness: 48 }))
-        };
+        return toChart(c, this.measure(), this.layout.isDarkTheme());
     });
 
-    chartOptions = computed(() => {
-        const dark = this.layout.isDarkTheme();
-        const { text, grid } = chartColors(dark);
-        return {
-            maintainAspectRatio: false,
-            animation: false,
-            locale: 'fr',
-            interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { display: (this.chart()?.series.length ?? 0) > 1, position: 'bottom', labels: { color: text } } },
-            scales: {
-                x: { stacked: true, ticks: { color: text }, grid: { display: false } },
-                y: { stacked: true, beginAtZero: true, ticks: { color: text }, grid: { color: grid } }
-            }
-        };
-    });
+    chartOptions = computed(() => chartOptions(this.chart(), this.layout.isDarkTheme()));
 
     constructor() {
         firstValueFrom(this.api.tables())

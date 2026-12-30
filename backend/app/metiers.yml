@@ -1,0 +1,487 @@
+# Métiers proposés à l'inscription, et rapports préparés pour chacun.
+#
+# secteurs : id, libellé, et fiches utiles à ce métier (de la plus importante à la moins importante).
+# fiches   : une information que la structure suit. L'utilisateur indique dans quelle table elle se trouve.
+#   champs   : nom: [libellé, type, noms de colonnes habituels]. Une étoile après le type : champ obligatoire.
+#   rapports : nom: [titre, axes, mesures, filtres]. Un rapport n'est créé que si ses champs sont remplis.
+#     axes    : champ, ou champ:mois
+#     mesures : « nom: calcul champ ». La première est affichée sur le graphique.
+
+secteurs:
+  Commerce et distribution:
+    boutique: [Boutique, commerce de détail, [ventes, stock, depenses]]
+    supermarche: [Supermarché, supérette, [ventes, stock, achats, personnel]]
+    grossiste: [Grossiste, distribution, [ventes, factures, stock, livraisons]]
+    commerce_en_ligne: [Commerce en ligne, [ventes, livraisons, depenses]]
+    station_service: [Station-service, [ventes, stock, depenses]]
+  Finance:
+    microfinance: [Microfinance, [credits, epargne, depenses, personnel]]
+    banque: [Banque, [credits, epargne, personnel]]
+    assurance: [Assurance, [primes, sinistres, personnel]]
+    transfert_argent: [Transfert d'argent, mobile money, [transactions, depenses]]
+    cooperative_epargne: [Tontine, coopérative d'épargne, [cotisations, credits]]
+  Santé:
+    clinique: [Clinique, hôpital, centre de santé, [consultations, factures, stock, personnel]]
+    pharmacie: [Pharmacie, [ventes, stock, achats]]
+    laboratoire: [Laboratoire d'analyses, [consultations, factures, stock]]
+  Éducation:
+    ecole: [École, collège, lycée, [inscriptions, scolarite, notes, personnel]]
+    universite: [Université, institut supérieur, [inscriptions, scolarite, notes, personnel]]
+    formation: [Centre de formation, [inscriptions, scolarite, depenses]]
+  Services:
+    conseil: [Conseil, bureau d'études, cabinet comptable, [prestations, factures, depenses]]
+    informatique: [Informatique, agence numérique, [prestations, factures, depenses]]
+    communication: [Communication, événementiel, imprimerie, [factures, prestations, depenses]]
+    juridique: [Cabinet d'avocats, notaire, [dossiers, factures, depenses]]
+    securite_nettoyage: [Sécurité, nettoyage, gardiennage, [factures, personnel, depenses]]
+    salon: [Salon de coiffure, institut de beauté, [ventes, stock, depenses]]
+    telecom: [Télécommunications, fournisseur internet, [abonnements, ventes, personnel]]
+  Hôtellerie, restauration et tourisme:
+    hotel: [Hôtel, résidence meublée, [reservations, factures, depenses]]
+    restaurant: [Restaurant, bar, traiteur, [ventes, stock, depenses]]
+    voyage: [Agence de voyages, tourisme, [reservations, factures, depenses]]
+  Transport et logistique:
+    transport_voyageurs: [Transport de voyageurs, [trajets, depenses, personnel]]
+    transport_marchandises: [Transport de marchandises, transit, [livraisons, factures, depenses]]
+    livraison: [Livraison, coursiers, [livraisons, depenses]]
+  Construction et immobilier:
+    btp: [Bâtiment et travaux publics, [chantiers, factures, personnel]]
+    immobilier: [Agence immobilière, gestion locative, [loyers, depenses]]
+  Production:
+    industrie: [Industrie, usine, [production, ventes, stock, personnel]]
+    artisanat: [Artisanat, atelier, [production, ventes, stock]]
+    energie_eau: [Énergie, eau, [abonnements, factures, personnel]]
+    agriculture: [Agriculture, coopérative agricole, [recoltes, ventes, depenses]]
+    elevage: [Élevage, pêche, [recoltes, ventes, depenses]]
+  Secteur public et associatif:
+    administration: [Administration, ministère, [dossiers, depenses, personnel]]
+    commune: [Commune, collectivité locale, [recettes_publiques, depenses, dossiers, personnel]]
+    ong: [ONG, projet de développement, [projets, beneficiaires, depenses]]
+    association: [Association, club sportif, [cotisations, depenses]]
+    organisation_religieuse: [Organisation religieuse, [cotisations, depenses]]
+  Autre:
+    autre: [Autre activité, [ventes, factures, depenses, stock, personnel]]
+
+fiches:
+  ventes:
+    titre: Ventes
+    aide: Une ligne par vente, ticket ou article vendu.
+    champs:
+      date: [Date de la vente, date*, [date, jour, date_vente, date_commande, orderdate, creee_le, created_at]]
+      montant: [Montant, nombre*, [montant, total, prix_total, montant_ttc, chiffre_affaires, ca, amount, sales]]
+      produit: [Produit, texte, [produit, article, designation, libelle, plat, product, nom_produit, reference]]
+      categorie: [Catégorie, texte, [categorie, famille, rayon, type_produit, category]]
+      quantite: [Quantité, nombre, [quantite, qte, qty, quantity, nombre]]
+      client: [Client, texte, [client, acheteur, customer, code_client, client_id, customerid]]
+      point_de_vente: [Point de vente ou ville, texte, [point_de_vente, magasin, boutique, agence, ville, site, store, city]]
+      vendeur: [Vendeur, texte, [vendeur, caissier, commercial, employe, seller, employeeid]]
+      paiement: [Mode de paiement, texte, [paiement, mode_paiement, moyen_paiement, reglement, payment]]
+    rapports:
+      ventes_par_mois: [Ventes par mois, [date:mois], {montant: somme montant, ventes: nombre, clients: distinct client}]
+      ventes_par_produit: [Produits les plus vendus, [produit], {montant: somme montant, quantite: somme quantite}]
+      ventes_par_categorie: [Ventes par catégorie, [categorie], {montant: somme montant, quantite: somme quantite}]
+      ventes_par_point_de_vente: [Ventes par point de vente, [point_de_vente], {montant: somme montant, ventes: nombre}]
+      ventes_par_vendeur: [Ventes par vendeur, [vendeur], {montant: somme montant, ventes: nombre}]
+      meilleurs_clients: [Meilleurs clients, [client], {montant: somme montant, achats: nombre}]
+      ventes_par_paiement: [Ventes par mode de paiement, [paiement], {montant: somme montant, ventes: nombre}]
+  stock:
+    titre: Stock
+    aide: Une ligne par article en stock.
+    champs:
+      produit: [Produit, texte*, [produit, article, designation, libelle, medicament, product]]
+      quantite: [Quantité en stock, nombre*, [quantite, stock, qte, quantite_stock, disponible, unitsinstock]]
+      valeur: [Valeur du stock, nombre, [valeur, valeur_stock, montant, cout_total]]
+      categorie: [Catégorie, texte, [categorie, famille, rayon, category]]
+      depot: [Dépôt, texte, [depot, magasin, entrepot, site, agence, emplacement]]
+      peremption: [Date de péremption, date, [peremption, date_peremption, expiration, date_expiration]]
+    rapports:
+      stock_par_categorie: [Stock par catégorie, [categorie], {quantite: somme quantite, valeur: somme valeur, articles: nombre}]
+      stock_par_depot: [Stock par dépôt, [depot], {quantite: somme quantite, valeur: somme valeur}]
+      articles_en_rupture: [Articles en rupture, [produit], {ruptures: nombre}, [quantite inferieur 1]]
+      stock_par_peremption: [Quantités par mois de péremption, [peremption:mois], {quantite: somme quantite, articles: nombre}]
+  achats:
+    titre: Achats aux fournisseurs
+    aide: Une ligne par commande ou facture d'un fournisseur.
+    champs:
+      date: [Date, date*, [date, date_achat, date_commande, date_facture]]
+      montant: [Montant, nombre*, [montant, total, cout, montant_ttc, prix_total]]
+      fournisseur: [Fournisseur, texte, [fournisseur, supplier, vendeur]]
+      produit: [Produit, texte, [produit, article, designation, libelle]]
+      quantite: [Quantité, nombre, [quantite, qte, quantity]]
+    rapports:
+      achats_par_mois: [Achats par mois, [date:mois], {montant: somme montant, achats: nombre}]
+      achats_par_fournisseur: [Achats par fournisseur, [fournisseur], {montant: somme montant, achats: nombre}]
+      achats_par_produit: [Achats par produit, [produit], {montant: somme montant, quantite: somme quantite}]
+  depenses:
+    titre: Dépenses
+    aide: Une ligne par dépense.
+    champs:
+      date: [Date, date*, [date, date_depense, date_paiement, jour]]
+      montant: [Montant, nombre*, [montant, total, cout, depense, somme]]
+      categorie: [Nature de la dépense, texte, [categorie, nature, type, rubrique, poste, motif, libelle, chapitre]]
+      service: [Service, agence ou projet, texte, [service, agence, departement, projet, site, direction]]
+      beneficiaire: [Payé à, texte, [beneficiaire, fournisseur, prestataire, paye_a]]
+    rapports:
+      depenses_par_mois: [Dépenses par mois, [date:mois], {montant: somme montant, depenses: nombre}]
+      depenses_par_nature: [Dépenses par nature, [categorie], {montant: somme montant, depenses: nombre}]
+      depenses_par_service: [Dépenses par service, [service], {montant: somme montant, depenses: nombre}]
+      depenses_par_beneficiaire: [Dépenses par bénéficiaire, [beneficiaire], {montant: somme montant, paiements: nombre}]
+  factures:
+    titre: Factures aux clients
+    aide: Une ligne par facture émise.
+    champs:
+      date: [Date de la facture, date*, [date, date_facture, date_emission, invoice_date]]
+      montant: [Montant facturé, nombre*, [montant, total, montant_facture, montant_ttc, net_a_payer]]
+      paye: [Montant payé, nombre, [paye, montant_paye, regle, avance, acompte, encaisse]]
+      reste: [Reste à payer, nombre, [reste, reste_a_payer, solde, impaye, montant_du]]
+      client: [Client, texte, [client, societe, entreprise, customer, assure, patient]]
+      statut: [Statut, texte, [statut, etat, status]]
+    rapports:
+      factures_par_mois: [Facturation par mois, [date:mois], {montant: somme montant, paye: somme paye, factures: nombre}]
+      factures_par_client: [Facturation par client, [client], {montant: somme montant, factures: nombre}]
+      impayes_par_client: [Impayés par client, [client], {reste: somme reste, factures: nombre}, [reste superieur 0]]
+      factures_par_statut: [Factures par statut, [statut], {montant: somme montant, factures: nombre}]
+  personnel:
+    titre: Personnel
+    aide: Une ligne par employé. Le nom n'est pas nécessaire.
+    champs:
+      service: [Service ou agence, texte*, [service, departement, agence, direction, site, affectation]]
+      fonction: [Fonction, texte, [fonction, poste, emploi, metier, grade, title]]
+      contrat: [Type de contrat, texte, [contrat, type_contrat, statut]]
+      sexe: [Sexe, texte, [sexe, genre, gender]]
+      embauche: [Date d'embauche, date, [embauche, date_embauche, date_entree, hiredate, prise_de_service]]
+      salaire: [Salaire, nombre, [salaire, salaire_brut, salaire_net, remuneration]]
+    rapports:
+      effectif_par_service: [Effectif par service, [service], {employes: nombre, salaires: somme salaire}]
+      salaires_par_service: [Masse salariale par service, [service], {salaires: somme salaire, salaire_moyen: moyenne salaire}]
+      effectif_par_fonction: [Effectif par fonction, [fonction], {employes: nombre}]
+      effectif_par_contrat: [Effectif par type de contrat, [contrat], {employes: nombre}]
+      effectif_par_sexe: [Effectif par sexe, [sexe], {employes: nombre}]
+      embauches_par_mois: [Embauches par mois, [embauche:mois], {embauches: nombre}]
+  livraisons:
+    titre: Livraisons
+    aide: Une ligne par livraison ou expédition.
+    champs:
+      date: [Date, date*, [date, date_livraison, date_expedition, shippeddate, jour]]
+      zone: [Zone ou destination, texte, [zone, destination, ville, quartier, region, shipcity]]
+      livreur: [Livreur ou véhicule, texte, [livreur, chauffeur, coursier, vehicule, transporteur]]
+      statut: [Statut, texte, [statut, etat, status, resultat]]
+      montant: [Montant, nombre, [montant, prix, cout, frais, frais_livraison, freight]]
+      delai: [Délai, nombre, [delai, duree, delai_jours, temps]]
+    rapports:
+      livraisons_par_mois: [Livraisons par mois, [date:mois], {livraisons: nombre, montant: somme montant}]
+      livraisons_par_zone: [Livraisons par zone, [zone], {livraisons: nombre, montant: somme montant, delai_moyen: moyenne delai}]
+      livraisons_par_livreur: [Livraisons par livreur, [livreur], {livraisons: nombre, delai_moyen: moyenne delai}]
+      livraisons_par_statut: [Livraisons par statut, [statut], {livraisons: nombre}]
+  credits:
+    titre: Crédits
+    aide: Une ligne par crédit accordé.
+    champs:
+      date: [Date d'octroi, date*, [date, date_octroi, date_credit, date_deblocage, date_pret]]
+      montant: [Montant accordé, nombre*, [montant, montant_accorde, montant_credit, montant_pret, capital]]
+      reste: [Reste à rembourser, nombre, [reste, encours, solde, restant_du, capital_restant, reste_a_payer]]
+      retard: [Jours de retard, nombre, [retard, jours_retard, nb_jours_retard, nombre_jours_retard]]
+      agence: [Agence, texte, [agence, ville, site, guichet, branche]]
+      agent: [Agent de crédit, texte, [agent, agent_credit, gestionnaire, charge_client]]
+      produit: [Type de crédit, texte, [produit, type_credit, type, objet, nature]]
+      client: [Client, texte, [client, membre, emprunteur, numero_client, code_client]]
+    rapports:
+      credits_par_mois: [Crédits accordés par mois, [date:mois], {montant: somme montant, credits: nombre}]
+      encours_par_agence: [Encours par agence, [agence], {reste: somme reste, credits: nombre}]
+      retards_par_agence: [Crédits en retard par agence, [agence], {reste_en_retard: somme reste, credits: nombre, retard_moyen: moyenne retard}, [retard superieur 0]]
+      retards_par_agent: [Crédits en retard par agent, [agent], {credits: nombre, reste_en_retard: somme reste}, [retard superieur 0]]
+      credits_par_type: [Crédits par type, [produit], {montant: somme montant, credits: nombre}]
+  epargne:
+    titre: Épargne
+    aide: Une ligne par dépôt ou retrait.
+    champs:
+      date: [Date de l'opération, date*, [date, date_operation, date_depot, jour]]
+      montant: [Montant, nombre*, [montant, somme, valeur]]
+      type: [Dépôt ou retrait, texte, [type, type_operation, sens, operation, nature]]
+      agence: [Agence, texte, [agence, ville, site, guichet]]
+      client: [Client, texte, [client, membre, compte, numero_compte, numero_client]]
+    rapports:
+      epargne_par_mois: [Opérations d'épargne par mois, [date:mois, type], {montant: somme montant, operations: nombre, clients: distinct client}]
+      epargne_par_agence: [Épargne par agence, [agence, type], {montant: somme montant, operations: nombre}]
+      epargne_par_type: [Dépôts et retraits, [type], {montant: somme montant, operations: nombre}]
+  transactions:
+    titre: Transactions
+    aide: Une ligne par envoi, retrait ou paiement.
+    champs:
+      date: [Date, date*, [date, date_transaction, date_operation, jour]]
+      montant: [Montant, nombre*, [montant, somme, valeur, amount]]
+      commission: [Commission, nombre, [commission, frais, gain]]
+      type: [Type d'opération, texte, [type, operation, type_operation, nature]]
+      agence: [Point de service, texte, [agence, point_de_vente, guichet, ville, site, kiosque]]
+      operateur: [Opérateur, texte, [operateur, reseau, partenaire]]
+    rapports:
+      transactions_par_mois: [Transactions par mois, [date:mois], {montant: somme montant, commissions: somme commission, transactions: nombre}]
+      transactions_par_agence: [Transactions par point de service, [agence], {montant: somme montant, commissions: somme commission, transactions: nombre}]
+      transactions_par_type: [Transactions par type, [type], {montant: somme montant, transactions: nombre}]
+      transactions_par_operateur: [Transactions par opérateur, [operateur], {montant: somme montant, commissions: somme commission}]
+  cotisations:
+    titre: Cotisations et dons
+    aide: Une ligne par versement d'un membre.
+    champs:
+      date: [Date, date*, [date, date_versement, date_paiement, jour]]
+      montant: [Montant, nombre*, [montant, somme, cotisation, versement, don]]
+      type: [Type de versement, texte, [type, nature, motif, libelle, caisse]]
+      groupe: [Groupe ou section, texte, [groupe, section, antenne, ville, equipe]]
+      membre: [Membre, texte, [membre, adherent, donateur, numero_membre, matricule]]
+    rapports:
+      cotisations_par_mois: [Versements par mois, [date:mois], {montant: somme montant, versements: nombre, membres: distinct membre}]
+      cotisations_par_type: [Versements par type, [type], {montant: somme montant, versements: nombre}]
+      cotisations_par_groupe: [Versements par groupe, [groupe], {montant: somme montant, versements: nombre}]
+  primes:
+    titre: Primes et contrats
+    aide: Une ligne par contrat ou prime encaissée.
+    champs:
+      date: [Date, date*, [date, date_effet, date_souscription, date_emission]]
+      montant: [Prime, nombre*, [prime, montant, prime_nette, prime_ttc]]
+      branche: [Branche, texte, [branche, produit, type_contrat, garantie, categorie]]
+      agence: [Agence ou intermédiaire, texte, [agence, courtier, intermediaire, ville, bureau]]
+    rapports:
+      primes_par_mois: [Primes par mois, [date:mois], {montant: somme montant, contrats: nombre}]
+      primes_par_branche: [Primes par branche, [branche], {montant: somme montant, contrats: nombre}]
+      primes_par_agence: [Primes par agence, [agence], {montant: somme montant, contrats: nombre}]
+  sinistres:
+    titre: Sinistres
+    aide: Une ligne par sinistre déclaré.
+    champs:
+      date: [Date de déclaration, date*, [date, date_declaration, date_sinistre, date_survenance]]
+      montant: [Montant, nombre, [montant, cout, indemnite, montant_paye, evaluation]]
+      branche: [Branche, texte, [branche, produit, type_sinistre, garantie, nature]]
+      statut: [Statut, texte, [statut, etat, status]]
+      agence: [Agence, texte, [agence, ville, bureau]]
+    rapports:
+      sinistres_par_mois: [Sinistres par mois, [date:mois], {sinistres: nombre, montant: somme montant}]
+      sinistres_par_branche: [Sinistres par branche, [branche], {sinistres: nombre, montant: somme montant}]
+      sinistres_par_statut: [Sinistres par statut, [statut], {sinistres: nombre, montant: somme montant}]
+  consultations:
+    titre: Consultations et examens
+    aide: Une ligne par passage. Le nom du patient n'est pas nécessaire.
+    champs:
+      date: [Date, date*, [date, date_consultation, date_visite, date_examen, jour]]
+      service: [Service ou examen, texte*, [service, specialite, examen, acte, departement, unite]]
+      medecin: [Praticien, texte, [medecin, docteur, praticien, infirmier, prescripteur]]
+      motif: [Motif, texte, [motif, diagnostic, type_visite]]
+      montant: [Montant, nombre, [montant, tarif, prix, cout, frais]]
+      patient: [Numéro du patient, texte, [patient, numero_patient, num_dossier, patient_id, dossier]]
+    rapports:
+      consultations_par_mois: [Passages par mois, [date:mois], {passages: nombre, patients: distinct patient, montant: somme montant}]
+      consultations_par_service: [Passages par service, [service], {passages: nombre, montant: somme montant}]
+      consultations_par_praticien: [Passages par praticien, [medecin], {passages: nombre}]
+      consultations_par_motif: [Passages par motif, [motif], {passages: nombre}]
+      recettes_par_service: [Recettes par service, [service], {montant: somme montant}]
+  inscriptions:
+    titre: Élèves et inscriptions
+    aide: Une ligne par élève inscrit. Le nom n'est pas nécessaire.
+    champs:
+      classe: [Classe ou filière, texte*, [classe, filiere, formation, niveau, promotion, specialite]]
+      date: [Date d'inscription, date, [date, date_inscription, inscrit_le]]
+      sexe: [Sexe, texte, [sexe, genre]]
+      etablissement: [Établissement ou campus, texte, [etablissement, campus, site, ecole, ville]]
+      statut: [Statut, texte, [statut, etat, redoublant, regime]]
+    rapports:
+      effectif_par_classe: [Effectif par classe, [classe], {eleves: nombre}]
+      inscrits_par_sexe: [Élèves par sexe, [sexe], {eleves: nombre}]
+      effectif_par_etablissement: [Effectif par établissement, [etablissement], {eleves: nombre}]
+      inscrits_par_statut: [Élèves par statut, [statut], {eleves: nombre}]
+      inscriptions_par_mois: [Inscriptions par mois, [date:mois], {inscriptions: nombre}]
+  scolarite:
+    titre: Paiements de scolarité
+    aide: Une ligne par versement reçu.
+    champs:
+      date: [Date du paiement, date*, [date, date_paiement, date_versement, jour]]
+      montant: [Montant payé, nombre*, [montant, montant_paye, versement, somme]]
+      classe: [Classe ou filière, texte, [classe, filiere, niveau, formation]]
+      type: [Type de frais, texte, [type, type_frais, tranche, motif, nature, rubrique]]
+      eleve: [Matricule de l'élève, texte, [eleve, matricule, etudiant, numero_eleve]]
+      paiement: [Mode de paiement, texte, [paiement, mode_paiement, moyen]]
+    rapports:
+      scolarite_par_mois: [Paiements par mois, [date:mois], {montant: somme montant, paiements: nombre, eleves: distinct eleve}]
+      scolarite_par_classe: [Paiements par classe, [classe], {montant: somme montant, eleves: distinct eleve}]
+      scolarite_par_type: [Paiements par type de frais, [type], {montant: somme montant, paiements: nombre}]
+      scolarite_par_paiement: [Paiements par mode, [paiement], {montant: somme montant, paiements: nombre}]
+  notes:
+    titre: Notes
+    aide: Une ligne par note d'un élève dans une matière.
+    champs:
+      matiere: [Matière, texte*, [matiere, cours, module, ue, discipline]]
+      note: [Note, nombre*, [note, moyenne, score, resultat]]
+      classe: [Classe, texte, [classe, filiere, niveau]]
+      periode: [Trimestre ou session, texte, [trimestre, periode, session, semestre, sequence]]
+    rapports:
+      moyenne_par_matiere: [Moyenne par matière, [matiere], {moyenne: moyenne note, notes: nombre}]
+      moyenne_par_classe: [Moyenne par classe, [classe], {moyenne: moyenne note, notes: nombre}]
+      moyenne_par_periode: [Moyenne par période, [periode], {moyenne: moyenne note, notes: nombre}]
+  prestations:
+    titre: Prestations
+    aide: Une ligne par mission ou par saisie de temps.
+    champs:
+      date: [Date, date*, [date, date_mission, jour, date_debut]]
+      client: [Client ou projet, texte, [client, projet, mission, societe]]
+      intervenant: [Intervenant, texte, [intervenant, consultant, collaborateur, technicien, responsable]]
+      heures: [Heures ou jours, nombre, [heures, duree, temps, jours, nb_heures]]
+      montant: [Montant, nombre, [montant, total, honoraires, prix, tarif]]
+      type: [Type de prestation, texte, [type, prestation, service, nature, categorie]]
+    rapports:
+      prestations_par_mois: [Prestations par mois, [date:mois], {prestations: nombre, montant: somme montant, heures: somme heures}]
+      prestations_par_client: [Montant par client, [client], {montant: somme montant, heures: somme heures}]
+      heures_par_intervenant: [Temps par intervenant, [intervenant], {heures: somme heures, montant: somme montant}]
+      prestations_par_type: [Prestations par type, [type], {prestations: nombre, montant: somme montant}]
+  dossiers:
+    titre: Dossiers
+    aide: Une ligne par dossier ou demande.
+    champs:
+      date: [Date de dépôt, date*, [date, date_depot, date_ouverture, date_reception, date_demande]]
+      type: [Type de dossier, texte, [type, type_dossier, nature, objet, categorie]]
+      service: [Service ou responsable, texte, [service, direction, bureau, responsable, avocat]]
+      statut: [Statut, texte, [statut, etat, status, decision]]
+      delai: [Délai de traitement en jours, nombre, [delai, delai_jours, duree, duree_traitement]]
+    rapports:
+      dossiers_par_mois: [Dossiers reçus par mois, [date:mois], {dossiers: nombre}]
+      dossiers_par_statut: [Dossiers par statut, [statut], {dossiers: nombre}]
+      dossiers_par_service: [Dossiers par service, [service], {dossiers: nombre, delai_moyen: moyenne delai}]
+      delai_par_type: [Délai moyen par type, [type], {delai_moyen: moyenne delai, dossiers: nombre}]
+      dossiers_par_type: [Dossiers par type, [type], {dossiers: nombre}]
+  abonnements:
+    titre: Abonnés et consommation
+    aide: Une ligne par facture ou relevé d'un abonné.
+    champs:
+      date: [Date, date*, [date, date_facture, mois, date_releve, periode]]
+      montant: [Montant, nombre*, [montant, total, montant_facture]]
+      offre: [Offre, texte, [offre, forfait, tarif, categorie, type_abonnement]]
+      zone: [Zone, texte, [zone, ville, quartier, agence, region]]
+      consommation: [Consommation, nombre, [consommation, volume, kwh, m3, index]]
+      abonne: [Numéro de l'abonné, texte, [abonne, numero_abonne, compteur, contrat, client]]
+    rapports:
+      abonnements_par_mois: [Facturation des abonnés par mois, [date:mois], {montant: somme montant, consommation: somme consommation, abonnes: distinct abonne}]
+      abonnements_par_offre: [Montant par offre, [offre], {montant: somme montant, abonnes: distinct abonne}]
+      abonnements_par_zone: [Montant par zone, [zone], {montant: somme montant, consommation: somme consommation}]
+  reservations:
+    titre: Réservations
+    aide: Une ligne par réservation.
+    champs:
+      date: [Date d'arrivée ou de départ, date*, [date, date_arrivee, arrivee, date_depart, date_reservation]]
+      montant: [Montant, nombre*, [montant, total, prix, prix_total]]
+      type: [Type de chambre ou de voyage, texte, [type, type_chambre, chambre, categorie, destination, formule]]
+      nuits: [Nuits ou personnes, nombre, [nuits, nb_nuits, nuitees, duree, personnes]]
+      origine: [Origine de la réservation, texte, [origine, canal, source, agence, site]]
+    rapports:
+      reservations_par_mois: [Réservations par mois, [date:mois], {montant: somme montant, reservations: nombre, nuits: somme nuits}]
+      reservations_par_type: [Réservations par type, [type], {montant: somme montant, reservations: nombre}]
+      reservations_par_origine: [Réservations par origine, [origine], {montant: somme montant, reservations: nombre}]
+  trajets:
+    titre: Trajets
+    aide: Une ligne par voyage effectué.
+    champs:
+      date: [Date, date*, [date, date_voyage, date_depart, jour]]
+      recette: [Recette, nombre*, [recette, montant, total, prix]]
+      ligne: [Ligne ou destination, texte, [ligne, destination, trajet, itineraire, axe]]
+      vehicule: [Véhicule, texte, [vehicule, bus, immatriculation, car]]
+      chauffeur: [Chauffeur, texte, [chauffeur, conducteur]]
+      passagers: [Passagers, nombre, [passagers, nb_passagers, voyageurs, places]]
+    rapports:
+      trajets_par_mois: [Recettes des trajets par mois, [date:mois], {recette: somme recette, trajets: nombre, passagers: somme passagers}]
+      trajets_par_ligne: [Recettes par ligne, [ligne], {recette: somme recette, passagers: somme passagers, trajets: nombre}]
+      trajets_par_vehicule: [Recettes par véhicule, [vehicule], {recette: somme recette, trajets: nombre}]
+      trajets_par_chauffeur: [Trajets par chauffeur, [chauffeur], {trajets: nombre, recette: somme recette}]
+  chantiers:
+    titre: Dépenses des chantiers
+    aide: Une ligne par dépense liée à un chantier.
+    champs:
+      chantier: [Chantier, texte*, [chantier, projet, site, ouvrage]]
+      montant: [Montant, nombre*, [montant, cout, total, depense]]
+      date: [Date, date, [date, date_depense, jour]]
+      poste: [Poste de dépense, texte, [poste, categorie, nature, type, lot, rubrique]]
+    rapports:
+      cout_par_chantier: [Coût par chantier, [chantier], {montant: somme montant, depenses: nombre}]
+      cout_chantiers_par_poste: [Coût des chantiers par poste, [poste], {montant: somme montant, depenses: nombre}]
+      cout_chantiers_par_mois: [Coût des chantiers par mois, [date:mois], {montant: somme montant, depenses: nombre}]
+  loyers:
+    titre: Loyers
+    aide: Une ligne par loyer ou versement.
+    champs:
+      date: [Date, date*, [date, date_paiement, mois, echeance]]
+      montant: [Montant, nombre*, [montant, loyer, somme, montant_paye]]
+      bien: [Logement ou immeuble, texte, [bien, immeuble, logement, appartement, residence]]
+      ville: [Ville ou quartier, texte, [ville, quartier, zone]]
+      statut: [Statut, texte, [statut, etat, paye]]
+      reste: [Reste à payer, nombre, [reste, impaye, solde, arrieres]]
+    rapports:
+      loyers_par_mois: [Loyers par mois, [date:mois], {montant: somme montant, loyers: nombre}]
+      loyers_par_bien: [Loyers par immeuble, [bien], {montant: somme montant, loyers: nombre}]
+      loyers_impayes: [Loyers impayés par immeuble, [bien], {reste: somme reste, loyers: nombre}, [reste superieur 0]]
+      loyers_par_ville: [Loyers par ville, [ville], {montant: somme montant}]
+      loyers_par_statut: [Loyers par statut, [statut], {loyers: nombre, montant: somme montant}]
+  production:
+    titre: Production
+    aide: Une ligne par lot ou journée de production.
+    champs:
+      date: [Date, date*, [date, date_production, jour]]
+      produit: [Produit, texte*, [produit, article, reference, designation]]
+      quantite: [Quantité produite, nombre*, [quantite, quantite_produite, qte, production]]
+      rebuts: [Quantité rebutée, nombre, [rebuts, rebut, pertes, defauts, non_conformes]]
+      atelier: [Atelier ou machine, texte, [atelier, machine, ligne, equipe, poste]]
+    rapports:
+      production_par_mois: [Production par mois, [date:mois], {quantite: somme quantite, rebuts: somme rebuts}]
+      production_par_produit: [Production par produit, [produit], {quantite: somme quantite, rebuts: somme rebuts}]
+      production_par_atelier: [Production par atelier, [atelier], {quantite: somme quantite, rebuts: somme rebuts}]
+      rebuts_par_atelier: [Rebuts par atelier, [atelier], {rebuts: somme rebuts}]
+  recoltes:
+    titre: Récoltes et productions
+    aide: Une ligne par récolte, collecte ou pesée.
+    champs:
+      date: [Date, date*, [date, date_recolte, date_collecte, date_pesee, jour]]
+      produit: [Culture ou espèce, texte*, [culture, produit, espece, variete, speculation]]
+      quantite: [Quantité, nombre*, [quantite, poids, tonnage, volume, kg]]
+      zone: [Parcelle, ferme ou village, texte, [parcelle, ferme, village, zone, bassin, localite]]
+      producteur: [Producteur, texte, [producteur, planteur, eleveur, membre]]
+      montant: [Montant, nombre, [montant, valeur, total]]
+    rapports:
+      recoltes_par_mois: [Récoltes par mois, [date:mois], {quantite: somme quantite, montant: somme montant}]
+      recoltes_par_produit: [Récoltes par culture, [produit], {quantite: somme quantite, montant: somme montant}]
+      recoltes_par_zone: [Récoltes par zone, [zone], {quantite: somme quantite, montant: somme montant}]
+      recoltes_par_producteur: [Récoltes par producteur, [producteur], {quantite: somme quantite}]
+  recettes_publiques:
+    titre: Recettes et taxes
+    aide: Une ligne par encaissement.
+    champs:
+      date: [Date, date*, [date, date_paiement, date_encaissement, jour]]
+      montant: [Montant, nombre*, [montant, somme, total]]
+      type: [Taxe ou recette, texte, [type, taxe, nature, rubrique, libelle, chapitre]]
+      zone: [Quartier ou marché, texte, [quartier, zone, marche, village, arrondissement]]
+    rapports:
+      taxes_par_mois: [Recettes par mois, [date:mois], {montant: somme montant, encaissements: nombre}]
+      taxes_par_type: [Recettes par taxe, [type], {montant: somme montant, encaissements: nombre}]
+      taxes_par_zone: [Recettes par quartier, [zone], {montant: somme montant, encaissements: nombre}]
+  projets:
+    titre: Dépenses des projets
+    aide: Une ligne par dépense ou décaissement.
+    champs:
+      projet: [Projet, texte*, [projet, programme, activite]]
+      montant: [Montant, nombre*, [montant, depense, decaissement, total]]
+      date: [Date, date, [date, date_depense, date_decaissement]]
+      bailleur: [Bailleur, texte, [bailleur, financeur, donateur, partenaire]]
+      rubrique: [Ligne budgétaire, texte, [rubrique, ligne_budgetaire, categorie, nature]]
+    rapports:
+      depenses_par_projet: [Dépenses par projet, [projet], {montant: somme montant, operations: nombre}]
+      depenses_par_bailleur: [Dépenses par bailleur, [bailleur], {montant: somme montant, operations: nombre}]
+      depenses_par_rubrique: [Dépenses par ligne budgétaire, [rubrique], {montant: somme montant}]
+      projets_par_mois: [Dépenses des projets par mois, [date:mois], {montant: somme montant, operations: nombre}]
+  beneficiaires:
+    titre: Bénéficiaires
+    aide: Une ligne par bénéficiaire ou par distribution. Le nom n'est pas nécessaire.
+    champs:
+      projet: [Projet ou activité, texte*, [projet, activite, programme]]
+      date: [Date, date, [date, date_enregistrement, date_distribution]]
+      sexe: [Sexe, texte, [sexe, genre]]
+      localite: [Localité, texte, [localite, village, ville, region, zone, site]]
+      tranche_age: [Tranche d'âge, texte, [tranche_age, groupe_age, categorie_age]]
+    rapports:
+      beneficiaires_par_projet: [Bénéficiaires par projet, [projet], {beneficiaires: nombre}]
+      beneficiaires_par_localite: [Bénéficiaires par localité, [localite], {beneficiaires: nombre}]
+      beneficiaires_par_sexe: [Bénéficiaires par sexe, [sexe], {beneficiaires: nombre}]
+      beneficiaires_par_age: [Bénéficiaires par tranche d'âge, [tranche_age], {beneficiaires: nombre}]
+      beneficiaires_par_mois: [Bénéficiaires par mois, [date:mois], {beneficiaires: nombre}]

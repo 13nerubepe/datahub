@@ -176,7 +176,8 @@ def en_nombre(valeur) -> Decimal | None:
         return None
     if isinstance(valeur, bool):
         return Decimal(int(valeur))
-    texte = re.sub(r"[\s€]", "", str(valeur)).replace(",", ".")
+    # « 45 000 FCFA », « 12,50 € » : l'espace et la monnaie ne changent pas le nombre.
+    texte = re.sub(r"\s|€|(?:f?\s*cfa|xaf|xof|fr?s?)\.?\s*$", "", str(valeur), flags=re.I).replace(",", ".")
     try:
         nombre = Decimal(texte)
     except InvalidOperation:

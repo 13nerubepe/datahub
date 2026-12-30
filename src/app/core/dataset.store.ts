@@ -1,7 +1,7 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import { Dataset } from './dataset.model';
+import { SessionService } from './session.service';
 
-const DB_NAME = 'datahub';
 const DB_VERSION = 1;
 
 /**
@@ -10,6 +10,8 @@ const DB_VERSION = 1;
  */
 @Injectable({ providedIn: 'root' })
 export class DatasetStore {
+    /** Chaque structure a ses propres jeux de données, même sur un ordinateur partagé. */
+    private espace = inject(SessionService).structure()?.espace ?? 'entrepot';
     private db?: Promise<IDBDatabase>;
     private items = signal<Dataset[]>([]);
 
@@ -60,7 +62,7 @@ export class DatasetStore {
 
     private open(): Promise<IDBDatabase> {
         return (this.db ??= new Promise((resolve, reject) => {
-            const request = indexedDB.open(DB_NAME, DB_VERSION);
+            const request = indexedDB.open(this.espace === 'entrepot' ? 'datahub' : `datahub-${this.espace}`, DB_VERSION);
             request.onupgradeneeded = () => {
                 request.result.createObjectStore('datasets', { keyPath: 'id' });
                 request.result.createObjectStore('rows');

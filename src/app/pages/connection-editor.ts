@@ -26,6 +26,13 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
 
         @if (!nom() && connectors().length) {
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6" role="group" aria-label="Type de source">
+                <a routerLink="/sources/fichiers" class="card mb-0! flex items-start gap-4 hover:border-primary">
+                    <i class="pi pi-upload text-primary mt-1" style="font-size: 1.2rem"></i>
+                    <span>
+                        <span class="block font-semibold">Fichiers à envoyer</span>
+                        <span class="block text-sm text-muted-color mt-1">Excel, CSV, Parquet ou JSON, depuis ce navigateur</span>
+                    </span>
+                </a>
                 @for (c of connectors(); track c.type) {
                     <button
                         type="button"

@@ -154,6 +154,44 @@ export interface ChartData {
     series: { nom: string | null; valeurs: number[] }[];
 }
 
+/** Rapport du métier, prêt à afficher. */
+export interface Report {
+    nom: string;
+    titre: string;
+    fiche: string;
+    axe: string;
+    serie: string | null;
+    mesure: string;
+    total: boolean;
+}
+
+export interface ModelOrigin {
+    table: string;
+    champs: Record<string, { colonne: string | null; constante: string | null }>;
+}
+
+/** Sujet suivi par la structure, par exemple ses ventes ou ses crédits. */
+export interface Model {
+    id: string;
+    titre: string;
+    aide: string;
+    champs: { nom: string; libelle: string; type: TargetType; obligatoire: boolean }[];
+    rapports: string[];
+    origines: ModelOrigin[] | null;
+}
+
+export interface Models {
+    secteur: string;
+    tables: { table: string; libelle: string; colonnes: string[] }[];
+    fiches: Model[];
+}
+
+export interface SentFile {
+    nom: string;
+    taille: number;
+    ajoute_le: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class WarehouseApi {
     private http = inject(HttpClient);
@@ -168,6 +206,17 @@ export class WarehouseApi {
     deleteConnection = (nom: string) => this.http.delete(`/api/connexions/${nom}`, this.options);
 
     saveSelection = (source: string, tables: TableChoice[]) => this.http.put(`/api/sources/${source}/selection`, tables, this.options);
+
+    files = () => this.http.get<SentFile[]>('/api/fichiers');
+    sendFile = (file: File) => this.http.put<{ nom: string; tables: string[]; ecartees: string[] }>('/api/fichiers', file, { ...this.options, params: { nom: file.name } });
+    deleteFile = (nom: string) => this.http.delete('/api/fichiers', { ...this.options, params: { nom } });
+
+    reports = () => this.http.get<Report[]>('/api/rapports');
+    models = () => this.http.get<Models>('/api/modeles');
+    recognise = (model: string, table: string) => this.http.post<Record<string, string>>(`/api/modeles/${model}/reconnaissance`, { table }, this.options);
+    previewModel = (model: string, origines: ModelOrigin[]) => this.http.post<Preview>(`/api/modeles/${model}/apercu`, { origines }, this.options);
+    saveModel = (model: string, origines: ModelOrigin[]) => this.http.put<{ rapports: number }>(`/api/modeles/${model}`, { origines }, this.options);
+    deleteModel = (model: string) => this.http.delete(`/api/modeles/${model}`, this.options);
 
     recipes = () => this.http.get<Recipe[]>('/api/recettes');
     preview = (recipe: Recipe) => this.http.post<Preview>('/api/recettes/apercu', recipe, this.options);
