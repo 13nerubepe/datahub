@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 import httpx
 
 from .config import DELAI, ConfigError
+from .securite import exiger_adresse_publique
 
 MAX_ADRESSES = 50
 MAX_PAGES = 2000
@@ -87,6 +88,7 @@ class Portail:
     def telecharger(self, adresse: str, nom: str, maximum: int, debut_csv: int | None = None) -> tuple[bytes, str, str | None]:
         """Contenu, format et adresse de la page suivante annoncée par le serveur."""
         for _ in range(MAX_REDIRECTIONS + 1):
+            exiger_adresse_publique(adresse)
             morceaux = urlsplit(adresse)
             entetes, parametres, auth = {"User-Agent": "DataHub", "Accept": "*/*"}, None, None
             if self.mode != "aucune" and (morceaux.scheme, morceaux.netloc.lower()) in self.autorises:

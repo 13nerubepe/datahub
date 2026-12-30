@@ -1,5 +1,7 @@
 """Lecture de la configuration : fichier .env et sources.yml."""
 
+import base64
+import hashlib
 import os
 import re
 import threading
@@ -43,7 +45,11 @@ def coffre() -> Fernet:
             lignes = [ligne for ligne in contenu.splitlines() if not ligne.startswith("CLE_SECRETS=")]
             env.write_text("\n".join([*lignes, f"CLE_SECRETS={cle}", ""]), encoding="utf-8")
             os.environ["CLE_SECRETS"] = cle
-    return Fernet(os.environ["CLE_SECRETS"].strip())
+    cle = os.environ["CLE_SECRETS"].strip()
+    try:
+        return Fernet(cle)
+    except ValueError:  # clé générée par l'hébergeur, dans un autre format
+        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(cle.encode()).digest()))
 
 
 DELAI = 10  # secondes pour joindre un serveur
@@ -66,6 +72,8 @@ VERROUS = {
 
 def creer_moteur(adresse: str | URL, lecture_seule: bool = False, options: dict | None = None) -> Engine:
     url = make_url(adresse)
+    if url.drivername in ("postgres", "postgresql"):  # forme donnée par la plupart des hébergeurs
+        url = url.set(drivername="postgresql+psycopg")
     dialecte = url.get_backend_name()
     if dialecte not in OPTIONS:
         raise ConfigError(f"Type de base non pris en charge : {dialecte}.")
@@ -110,7 +118,9 @@ def entrepot() -> Engine:
     global _entrepot
     with _ouverture:
         if _entrepot is None:
-            moteur = creer_moteur(variable("DWH_URL"))
+            adresse = variable("DWH_URL")
+            # Sans requêtes préparées, DataHub fonctionne aussi derrière un répartiteur de connexions (Neon, Supabase).
+            moteur = creer_moteur(adresse, options={"prepare_threshold": None} if adresse.startswith("postgres") else None)
             if moteur.dialect.name == "sqlite":
                 _transactions_sqlite(moteur)
                 # Permet de consulter l'entrepôt pendant une synchronisation.

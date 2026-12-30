@@ -1,0 +1,26 @@
+# Déploiement sur Render : chaque envoi sur la branche choisie met le site à jour.
+services:
+  - type: web
+    name: datahub
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/sante
+    envVars:
+      - key: DATAHUB_EN_LIGNE
+        value: "1"
+      # Demandés par Render à la création, jamais écrits sur GitHub.
+      - key: DWH_URL
+        sync: false
+      - key: MOT_DE_PASSE_ADMIN
+        sync: false
+      # Créées par Render. Ne pas les changer : les mots de passe des sources deviendraient illisibles.
+      - key: CLE_PSEUDO
+        generateValue: true
+      - key: CLE_SECRETS
+        generateValue: true
+      # Sources de démonstration.
+      - key: SOURCE_BOUTIQUE_URL
+        value: sqlite:///data/boutique.db
+      - key: SOURCE_MAGASIN_URL
+        value: sqlite:///data/magasin.db

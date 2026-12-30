@@ -14,6 +14,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import Column, DateTime, Engine, ForeignKey, Integer, MetaData, Numeric, String, Table, func, insert, select
 
 from .config import RACINE, creer_moteur, variable
+from .securite import en_ligne
 
 boutique, magasin = MetaData(), MetaData()
 
@@ -53,7 +54,7 @@ VILLES = ["Paris", "Lyon", "Lille", "Nantes", "Marseille"]
 
 def creer_env() -> None:
     env = RACINE / ".env"
-    if env.exists():
+    if env.exists() or en_ligne():
         return
     modele = (RACINE / ".env.example").read_text(encoding="utf-8")
     modele = modele.replace("CLE_PSEUDO=", f"CLE_PSEUDO={secrets.token_hex(32)}")

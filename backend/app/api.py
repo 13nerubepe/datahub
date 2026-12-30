@@ -9,14 +9,15 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import exploration
+from . import exploration, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
-from .config import ConfigError, entrepot, message_sur
+from .config import RACINE, ConfigError, entrepot, message_sur
 from .connexions import (
     CONNECTEURS, Saisie, en_source, enregistrer_connexion, essayer, lire_connexions, preparer, secrets_de, structure, supprimer_connexion, toutes_sources,
 )
@@ -38,8 +39,67 @@ async def refuser_autres_sites(requete: Request, suite):
     return await suite(requete)
 
 
-# L'API n'a pas encore de connexion utilisateur : elle ne répond que sur la machine locale.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+@app.middleware("http")
+async def exiger_connexion(requete: Request, suite):
+    """En ligne, toute l'API demande une session. Seules la page de connexion et la sonde de l'hébergeur sont libres."""
+    chemin = requete.url.path
+    protegee = securite.en_ligne() and chemin.startswith("/api") and chemin not in securite.LIBRES
+    if protegee and not securite.session_valide(requete.cookies.get(securite.COOKIE)):
+        reponse = JSONResponse({"detail": "Connectez-vous pour continuer."}, status_code=401)
+    else:
+        reponse = await suite(requete)
+    reponse.headers.update(securite.EN_TETES)
+    if chemin.startswith("/api"):
+        reponse.headers["Cache-Control"] = "no-store"
+    if securite.en_ligne():
+        reponse.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return reponse
+
+
+class HotesAutorises(TrustedHostMiddleware):
+    """La sonde de l'hébergeur peut appeler le serveur par son adresse interne. Elle ne révèle rien."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/api/sante":
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
+# Sur un ordinateur personnel, l'API ne répond qu'à cet ordinateur.
+app.add_middleware(HotesAutorises, allowed_hosts=securite.hotes_autorises())
+
+
+class MotDePasse(BaseModel):
+    mot_de_passe: str = Field(max_length=200)
+
+
+@app.get("/api/sante")
+def sante():
+    return {"statut": "ok"}
+
+
+@app.get("/api/session")
+def voir_session(requete: Request):
+    return {"en_ligne": securite.en_ligne(), "connecte": not securite.en_ligne() or securite.session_valide(requete.cookies.get(securite.COOKIE))}
+
+
+@app.post("/api/session")
+def se_connecter(saisie: MotDePasse):
+    if not securite.en_ligne():
+        raise HTTPException(400, "La connexion n'est utile que lorsque DataHub est en ligne.")
+    if not securite.verifier_mot_de_passe(saisie.mot_de_passe):
+        raise HTTPException(401, "Mot de passe incorrect.")
+    reponse = JSONResponse({"en_ligne": True, "connecte": True})
+    reponse.set_cookie(securite.COOKIE, securite.creer_session(), max_age=securite.DUREE_SESSION, httponly=True, secure=True, samesite="strict", path="/api")
+    return reponse
+
+
+@app.delete("/api/session")
+def se_deconnecter():
+    reponse = JSONResponse({"en_ligne": securite.en_ligne(), "connecte": False})
+    reponse.delete_cookie(securite.COOKIE, path="/api", httponly=True, secure=True, samesite="strict")
+    return reponse
 
 
 @app.exception_handler(ConfigError)
@@ -128,7 +188,8 @@ def choisir_tables(nom: str, tables: list[TableChoisie]):
 
 @app.get("/api/connecteurs")
 def connecteurs():
-    return CONNECTEURS
+    # En ligne, un « dossier de cet ordinateur » serait celui du serveur.
+    return [c for c in CONNECTEURS if not (c["type"] == "dossier" and securite.en_ligne())]
 
 
 @app.get("/api/connexions/{nom}")
@@ -326,3 +387,22 @@ def lignes(nom: str, debut: int = Query(0, ge=0), nombre: int = Query(10, ge=1, 
 def graphique(nom: str, axe: str, mesure: str | None = None, serie: str | None = None):
     with lecture() as dwh:
         return exploration.graphique(nom, axe, mesure, serie, dwh)
+
+
+# --- Interface web, quand elle a été construite (npm run build) -------------------------------------
+
+INTERFACE = RACINE.parent / "dist" / "datahub" / "browser"
+
+
+@app.get("/{chemin:path}", include_in_schema=False)
+def interface(chemin: str):
+    if chemin == "api" or chemin.startswith("api/"):
+        raise HTTPException(404, "Cette adresse n'existe pas.")
+    fichier = (INTERFACE / chemin).resolve()
+    if chemin and fichier.is_relative_to(INTERFACE.resolve()) and fichier.is_file():
+        # Les fichiers d'Angular portent une empreinte dans leur nom : ils ne changent jamais.
+        duree = "public, max-age=31536000, immutable" if fichier.suffix in (".js", ".css") else "public, max-age=3600"
+        return FileResponse(fichier, headers={"Cache-Control": duree})
+    if not (INTERFACE / "index.html").is_file():
+        raise HTTPException(404, "L'interface n'est pas construite. Sur votre ordinateur, ouvrez http://localhost:4200")
+    return FileResponse(INTERFACE / "index.html", headers={"Cache-Control": "no-cache"})

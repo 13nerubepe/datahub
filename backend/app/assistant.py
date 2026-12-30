@@ -19,6 +19,7 @@ from .config import ConfigError, coffre
 from .EDA import Recette, lire_recettes
 from .extraction import nom_brut
 from .modele import assistant
+from .securite import exiger_adresse_publique
 from .selections import lire_selection
 
 ESSAIS = 3
@@ -143,6 +144,7 @@ Exemple de table Gold :
 def appeler(reglages: Reglages, messages: list[dict]) -> str:
     entetes = {"Authorization": f"Bearer {reglages.cle}"} if reglages.cle else {}
     local = urlsplit(reglages.adresse).hostname in LOCAUX
+    exiger_adresse_publique(reglages.adresse)
     try:
         reponse = httpx.post(
             f"{reglages.adresse}/chat/completions", headers=entetes, json={"model": reglages.modele, "messages": messages, "stream": False}, timeout=httpx.Timeout(600, connect=10)

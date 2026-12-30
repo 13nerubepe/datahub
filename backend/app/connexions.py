@@ -15,6 +15,7 @@ from . import web
 from .config import ConfigError, coffre, message_sur, sources_fixes
 from .extraction import lister_tables
 from .modele import connexion
+from .securite import en_ligne, exiger_adresse_publique
 
 
 def _champ(nom, libelle, type="texte", obligatoire=True, defaut=None, aide=None, options=None, si=None) -> dict:
@@ -90,6 +91,8 @@ def _nettoyer(saisie: Saisie, ancienne: dict | None) -> dict:
     connecteur = PAR_TYPE.get(saisie.connecteur)
     if connecteur is None:
         raise ConfigError("Ce type de source n'existe pas.")
+    if saisie.connecteur == "dossier" and en_ligne():
+        raise ConfigError("En ligne, DataHub ne peut pas lire un dossier de votre ordinateur. Utilisez S3 ou un lien web.")
     if ancienne and ancienne["connecteur"] != saisie.connecteur:
         raise ConfigError("Le type d'une source ne peut pas changer. Ajoutez plutôt une nouvelle source.")
     propres = {}

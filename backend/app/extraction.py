@@ -17,6 +17,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from . import fichiers
 from .config import ConfigError, creer_moteur, variable
 from .modele import copie
+from .securite import exiger_adresse_publique
 from .selections import TableChoisie
 
 TAILLE_LOT = 1000
@@ -78,6 +79,8 @@ def _libelle_type(type_source) -> str:
 
 def ouvrir_base(source: dict) -> Engine:
     adresse = source.get("url") or variable(source["url_env"])
+    if source.get("url") is not None:
+        exiger_adresse_publique(source["url"].host)
     return creer_moteur(adresse, lecture_seule=True, options=source.get("options"))
 
 

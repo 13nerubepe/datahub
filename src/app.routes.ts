@@ -1,10 +1,13 @@
 import { Routes } from '@angular/router';
+import { requireSession } from './app/core/session.service';
 import { AppLayout } from './app/layout/component/app.layout';
 
 export const appRoutes: Routes = [
+    { path: 'connexion', title: 'Connexion', loadComponent: () => import('./app/pages/login').then((m) => m.Login) },
     {
         path: '',
         component: AppLayout,
+        canActivate: [requireSession],
         children: [
             { path: '', pathMatch: 'full', title: 'Tableau de bord', loadComponent: () => import('./app/pages/dashboard').then((m) => m.Dashboard) },
             { path: 'jeux', title: 'Jeux de données', loadComponent: () => import('./app/pages/dataset-list').then((m) => m.DatasetList) },

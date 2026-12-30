@@ -20,10 +20,12 @@ from botocore.config import Config
 
 from . import web
 from .config import DELAI, RACINE, ConfigError
+from .securite import en_ligne, exiger_adresse_publique
 
 EXTENSIONS = (".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet", ".json")
 MAX_FICHIERS = 100
-MAX_TAILLE = 200 * 1024 * 1024
+# Un hébergement gratuit a très peu de mémoire.
+MAX_TAILLE = (25 if en_ligne() else 200) * 1024 * 1024
 DEBUT = 1024 * 1024  # suffisant pour lire les en-têtes d'un CSV
 
 
@@ -66,6 +68,8 @@ def _fichier_local(nom: str, chemin: Path) -> Fichier:
 
 
 def _dans_s3(source: dict) -> Iterable[Fichier]:
+    if source.get("serveur"):
+        exiger_adresse_publique(source["serveur"])
     client = boto3.client(
         "s3",
         region_name=source["region"],
