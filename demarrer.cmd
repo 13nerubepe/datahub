@@ -1,0 +1,53 @@
+@echo off
+setlocal
+title DataHub
+cd /d "%~dp0"
+set "PATH=%PATH%;%ProgramFiles%\nodejs;%ProgramFiles%\Git\cmd"
+set "NG_CLI_ANALYTICS=false"
+
+node --version >nul 2>nul
+if errorlevel 1 (
+    echo Node.js n'est pas installe. Telechargez "Windows Installer (.msi)" sur https://nodejs.org/en/download
+    goto erreur
+)
+
+if not exist "backend\.venv\Scripts\python.exe" (
+    echo [1/4] Preparation de Python...
+    python -m venv "backend\.venv"
+)
+if not exist "backend\.venv\Scripts\python.exe" (
+    echo Python 3.12 ou plus est introuvable. Installez-le depuis https://www.python.org en cochant "Add python.exe to PATH".
+    goto erreur
+)
+
+echo [2/4] Installation du serveur, quelques minutes la premiere fois...
+"backend\.venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r "backend\requirements.txt"
+if errorlevel 1 goto erreur
+
+if not exist "backend\data\boutique.db" (
+    echo [3/4] Creation des donnees de demonstration...
+    pushd backend
+    .venv\Scripts\python.exe -m app.demo
+    popd
+)
+if not exist "backend\.env" goto erreur
+
+if not exist "node_modules\.package-lock.json" (
+    echo [4/4] Installation de l'interface, quelques minutes la premiere fois...
+    call npm ci --no-audit --no-fund
+)
+if not exist "node_modules\.package-lock.json" goto erreur
+
+echo Lancement de DataHub. Deux fenetres vont s'ouvrir : laissez-les ouvertes.
+start "DataHub - serveur" /d "%~dp0backend" cmd /k .venv\Scripts\python.exe -m app
+start "DataHub - interface" /d "%~dp0." cmd /k npm start -- --open
+echo Le navigateur s'ouvrira tout seul sur http://localhost:4200
+echo Pour arreter DataHub, fermez les deux fenetres.
+timeout /t 15 >nul
+exit /b 0
+
+:erreur
+echo.
+echo DataHub n'a pas pu demarrer. Copiez le message ci-dessus.
+pause
+exit /b 1
