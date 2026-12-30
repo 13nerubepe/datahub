@@ -11,6 +11,13 @@ if errorlevel 1 (
     goto erreur
 )
 
+rem Un ancien DataHub encore ouvert repondrait a la place du nouveau.
+netstat -ano | findstr /r /c:":8000 .*0\.0\.0\.0:0" /c:":4200 .*0\.0\.0\.0:0" /c:":4200 .*\[::\]:0" >nul
+if not errorlevel 1 (
+    echo DataHub est deja ouvert. Fermez les fenetres "DataHub - serveur" et "DataHub - interface", puis relancez demarrer.cmd.
+    goto erreur
+)
+
 if not exist "backend\.venv\Scripts\python.exe" (
     echo [1/4] Preparation de Python...
     python -m venv "backend\.venv"
@@ -36,7 +43,7 @@ rem L'installation est refaite quand la liste des composants a change.
 fc /b "package-lock.json" "node_modules\.datahub-lock.json" >nul 2>nul
 if errorlevel 1 (
     echo [4/4] Installation de l'interface, quelques minutes...
-    call npm ci --no-audit --no-fund
+    call npm install --no-audit --no-fund --prefer-offline
     if errorlevel 1 goto erreur
     copy /y "package-lock.json" "node_modules\.datahub-lock.json" >nul
 )

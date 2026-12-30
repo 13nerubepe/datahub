@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, RedirectCommand, Router } from '@angular/router';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 
 export type Role = 'responsable' | 'editeur' | 'lecteur';
@@ -11,7 +11,11 @@ export const ROLES: { value: Role; label: string; help: string }[] = [
     { value: 'lecteur', label: 'Lecteur', help: 'Consulter les rapports, sans rien modifier' }
 ];
 
+/** À augmenter ici et dans api.py quand l'interface a besoin d'un serveur plus récent. */
+const SERVER_VERSION = 2;
+
 export interface Session {
+    version?: number;
     en_ligne: boolean;
     inscriptions: boolean;
     connecte: boolean;
@@ -88,6 +92,8 @@ export class SessionService {
     private options = { headers: { 'X-DataHub': '1' } };
 
     readonly session = signal<Session | null>(null);
+    /** Serveur arrêté, ou resté sur une ancienne version après une mise à jour. */
+    readonly problem = signal<'arrete' | 'ancien' | null>(null);
     readonly user = computed(() => this.session()?.utilisateur);
     readonly structure = computed(() => this.session()?.structure);
     readonly isManager = computed(() => this.user()?.role === 'responsable');
@@ -95,9 +101,12 @@ export class SessionService {
 
     async load(): Promise<Session | null> {
         try {
-            this.session.set(await firstValueFrom(this.http.get<Session>('/api/session')));
-        } catch {
-            // Serveur injoignable : chaque page l'explique elle-même.
+            const session = await firstValueFrom(this.http.get<Session>('/api/session'));
+            const old = (session.version ?? 0) < SERVER_VERSION;
+            this.problem.set(old ? 'ancien' : null);
+            this.session.set(old ? null : session);
+        } catch (error) {
+            this.problem.set(error instanceof HttpErrorResponse && error.status === 404 ? 'ancien' : 'arrete');
             this.session.set(null);
         }
         return this.session();
@@ -144,12 +153,22 @@ export class SessionService {
     cancelInvitation = (id: string) => firstValueFrom(this.http.delete(`/api/membres/invitations/${id}`, this.options));
 }
 
+/** Sans serveur, aucune page ne peut servir : une seule explication, à la même adresse. */
+const serverProblem = (router: Router, url: string) => new RedirectCommand(router.createUrlTree(['/serveur'], { queryParams: { retour: url } }), { skipLocationChange: true });
+
+export const requireServer: CanActivateFn = async (_, state) => {
+    const service = inject(SessionService);
+    const router = inject(Router);
+    return !!(service.session() ?? (await service.load())) || serverProblem(router, state.url);
+};
+
 export const requireSession: CanActivateFn = async (_, state) => {
     const service = inject(SessionService);
     const router = inject(Router);
     const session = service.session() ?? (await service.load());
-    if (session?.connecte && session.statut !== 'active') return router.createUrlTree(['/en-attente']);
-    if (!session || session.connecte) return true;
+    if (!session) return serverProblem(router, state.url);
+    if (session.connecte && session.statut !== 'active') return router.createUrlTree(['/en-attente']);
+    if (session.connecte) return true;
     return state.url === '/' ? router.createUrlTree(['/accueil']) : router.createUrlTree(['/connexion'], { queryParams: { retour: state.url } });
 };
 
@@ -171,7 +190,7 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     return next(request).pipe(
         catchError((error: unknown) => {
             if (error instanceof HttpErrorResponse && error.status === 401 && request.url !== '/api/session' && !request.url.startsWith('/api/plateforme')) {
-                service.session.set({ en_ligne: true, inscriptions: true, connecte: false });
+                service.session.set({ version: SERVER_VERSION, en_ligne: true, inscriptions: true, connecte: false });
                 if (!router.url.startsWith('/connexion')) router.navigate(['/connexion'], { queryParams: { retour: router.url } });
             }
             return throwError(() => error);

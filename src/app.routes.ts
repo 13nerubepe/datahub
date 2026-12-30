@@ -1,15 +1,16 @@
 import { Routes } from '@angular/router';
-import { requireEditor, requireManager, requireSession } from './app/core/session.service';
+import { requireEditor, requireManager, requireServer, requireSession } from './app/core/session.service';
 import { AppLayout } from './app/layout/component/app.layout';
 
 export const appRoutes: Routes = [
     { path: 'accueil', title: 'DataHub, du désordre à la décision', loadComponent: () => import('./app/pages/welcome').then((m) => m.Welcome) },
-    { path: 'connexion', title: 'Connexion', loadComponent: () => import('./app/pages/login').then((m) => m.Login) },
-    { path: 'inscription', title: 'Créer un espace', loadComponent: () => import('./app/pages/signup').then((m) => m.SignUp) },
-    { path: 'nouveau-mot-de-passe/:secret', title: 'Nouveau mot de passe', loadComponent: () => import('./app/pages/new-password').then((m) => m.NewPassword) },
-    { path: 'en-attente', title: 'Espace fermé', loadComponent: () => import('./app/pages/waiting').then((m) => m.Waiting) },
+    { path: 'serveur', title: 'DataHub ne répond pas', loadComponent: () => import('./app/pages/server-problem').then((m) => m.ServerProblem) },
+    { path: 'connexion', canActivate: [requireServer], title: 'Connexion', loadComponent: () => import('./app/pages/login').then((m) => m.Login) },
+    { path: 'inscription', canActivate: [requireServer], title: 'Créer un espace', loadComponent: () => import('./app/pages/signup').then((m) => m.SignUp) },
+    { path: 'nouveau-mot-de-passe/:secret', canActivate: [requireServer], title: 'Nouveau mot de passe', loadComponent: () => import('./app/pages/new-password').then((m) => m.NewPassword) },
+    { path: 'en-attente', canActivate: [requireServer], title: 'Espace fermé', loadComponent: () => import('./app/pages/waiting').then((m) => m.Waiting) },
     { path: 'plateforme', title: 'Administration de la plateforme', loadComponent: () => import('./app/platform/platform').then((m) => m.Platform) },
-    { path: 'invitation/:secret', title: 'Invitation', loadComponent: () => import('./app/pages/invitation').then((m) => m.Invitation) },
+    { path: 'invitation/:secret', canActivate: [requireServer], title: 'Invitation', loadComponent: () => import('./app/pages/invitation').then((m) => m.Invitation) },
     {
         path: '',
         component: AppLayout,

@@ -172,8 +172,12 @@ class NouveauRole(BaseModel):
     role: comptes.Role
 
 
+# À augmenter ici et dans session.service.ts quand l'interface a besoin d'un serveur plus récent.
+VERSION = 2
+
+
 def _session(u: Utilisateur | None) -> dict:
-    base = {"en_ligne": securite.en_ligne(), "inscriptions": securite.inscriptions_ouvertes() and gestion.lire_reglages().inscriptions, "connecte": u is not None}
+    base = {"version": VERSION, "en_ligne": securite.en_ligne(), "inscriptions": securite.inscriptions_ouvertes() and gestion.lire_reglages().inscriptions, "connecte": u is not None}
     if u is None:
         return base
     s, suivi, reglages = comptes.lire_structure(u.structure_id), gestion.lire_suivi(u.structure_id), gestion.lire_reglages()

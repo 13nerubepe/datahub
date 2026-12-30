@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from test_datahub import MOT_DE_PASSE, api, bases, inscrire  # noqa: F401
 
 from app import config, connexions, securite
-from app.api import app
+from app.api import VERSION, app
 from app.config import ConfigError
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def test_tout_est_ferme_sans_connexion(visiteur):
             libres.add(chemin)
     assert libres == {"/api/sante", "/api/session", "/api/secteurs", "/api/inscription", "/api/invitations/{secret}", "/api/liens/{secret}", "/api/flux/{secret}/{fichier_demande}", "/api/plateforme/session", "/api/plateforme/installation"}
     session = visiteur.get("/api/session").json()
-    assert session == {"en_ligne": True, "inscriptions": True, "connecte": False}
+    assert session == {"version": VERSION, "en_ligne": True, "inscriptions": True, "connecte": False}
     autre = TestClient(app, base_url="https://10.0.0.1")
     assert autre.get("/api/sante").status_code == 200 and autre.get("/api/session").status_code == 400
 

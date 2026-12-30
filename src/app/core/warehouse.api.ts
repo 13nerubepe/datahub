@@ -354,5 +354,7 @@ export async function blobError(error: unknown): Promise<string> {
 
 export function apiError(error: unknown): string {
     const detail = error instanceof HttpErrorResponse ? error.error?.detail : null;
-    return typeof detail === 'string' ? detail : 'Le serveur DataHub ne répond pas. Dans le dossier backend, lancez : python -m app';
+    // Réponse du serveur à une adresse qu'il ne connaît pas : il est plus ancien que l'interface.
+    if (detail === 'Not Found' || detail === 'Method Not Allowed') return "Le serveur DataHub n'est pas à jour. Fermez toutes ses fenêtres, puis relancez demarrer.cmd.";
+    return typeof detail === 'string' ? detail : 'Le serveur DataHub ne répond pas. Fermez ses fenêtres, puis relancez demarrer.cmd.';
 }
