@@ -13,10 +13,11 @@ import { apiError, BuiltTable, ChartData, WarehouseApi } from '@/app/core/wareho
 import { chartColors } from '@/app/layout/theme';
 import { LayoutService } from '@/app/layout/service/layout.service';
 import { ChartView } from './chart-view';
+import { ProjectExport } from './project-export';
 import { LevelMark } from '@/app/layout/component/level-mark';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, ChartView, LevelMark, MessageModule, SelectModule, TableModule, DecimalPipe],
+    imports: [FormsModule, RouterLink, ButtonModule, ChartModule, ChartView, LevelMark, ProjectExport, MessageModule, SelectModule, TableModule, DecimalPipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Data warehouse</h1>
@@ -27,6 +28,7 @@ import { LevelMark } from '@/app/layout/component/level-mark';
                     @if (session.canEdit()) {
                         <a pButton severity="secondary" [outlined]="true" [routerLink]="['/traitement', t.nom]">Modifier</a>
                     }
+                    <app-project-export />
                 </div>
             }
         </div>

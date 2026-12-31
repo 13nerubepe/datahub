@@ -858,6 +858,21 @@
     }
 }
 
+.share-dialog {
+    display: grid;
+    justify-items: start;
+    gap: 1.6rem;
+
+    fieldset {
+        width: 100%;
+    }
+
+    legend {
+        margin-bottom: 0.7rem;
+        font-weight: 600;
+    }
+}
+
 .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));

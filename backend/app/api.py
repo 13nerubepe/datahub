@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import bord, comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, questions, retrait, securite
+from . import bord, comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, questions, retrait, script_sql, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -175,7 +175,7 @@ class NouveauRole(BaseModel):
 
 
 # À augmenter ici et dans session.service.ts quand l'interface a besoin d'un serveur plus récent.
-VERSION = 5
+VERSION = 6
 
 
 def _session(u: Utilisateur | None) -> dict:
@@ -972,6 +972,7 @@ TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv; charset=utf-8",
     "json": "application/json",
+    "sql": "application/sql; charset=utf-8",
 }
 
 
@@ -992,6 +993,12 @@ def exporter_rapports(requete: Request, format: Literal["pptx", "xlsx"], formes:
     details = [s["precision"] or s["secteur_libelle"], s["ville"], f"données du {dernier:%d/%m/%Y}" if dernier else ""]
     fabriquer = export.powerpoint if format == "pptx" else export.excel
     return _telecharger(fabriquer(s, ", ".join(d for d in details if d), lus, export.lire_couleurs(couleurs)), f"Rapports {s['nom']}", format)
+
+
+@app.get("/api/entrepot/script")
+def telecharger_entrepot(requete: Request, base: script_sql.Base, detail: bool = False):
+    """Tout l'entrepôt en un fichier, à importer dans la base d'une autre application."""
+    return _telecharger(script_sql.ecrire(_moi(requete).espace, base, detail), f"datahub_{base}", "sql")
 
 
 @app.get("/api/entrepot/{nom}/export")
