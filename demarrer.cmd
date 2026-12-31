@@ -12,11 +12,8 @@ if errorlevel 1 (
 )
 
 rem Un ancien DataHub encore ouvert repondrait a la place du nouveau.
-netstat -ano | findstr /r /c:":8000 .*0\.0\.0\.0:0" /c:":4200 .*0\.0\.0\.0:0" /c:":4200 .*\[::\]:0" >nul
-if not errorlevel 1 (
-    echo DataHub est deja ouvert. Fermez les fenetres "DataHub - serveur" et "DataHub - interface", puis relancez demarrer.cmd.
-    goto erreur
-)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0arreter.ps1"
+if errorlevel 1 goto erreur
 
 if not exist "backend\.venv\Scripts\python.exe" (
     echo [1/4] Preparation de Python...
