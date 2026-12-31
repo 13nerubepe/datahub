@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -6,10 +6,11 @@ import { MenuItem, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MenuModule } from 'primeng/menu';
 import { MessageModule } from 'primeng/message';
+import { trendLine } from '@/app/core/trend';
 import { CountUp } from '@/app/core/count-up';
 import { SessionService } from '@/app/core/session.service';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, blobError, Models, Report, saveBlob, Steering, WarehouseApi } from '@/app/core/warehouse.api';
+import { apiError, blobError, Indicator, Models, Report, saveBlob, Steering, WarehouseApi } from '@/app/core/warehouse.api';
 import { ambiance } from '@/app/layout/theme';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
 import { RecentImports } from './recent-imports';
@@ -18,7 +19,7 @@ import { ReportCard } from './report-card';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, ScheduleButton, StructureBadge, DatePipe],
+    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, ScheduleButton, StructureBadge, DatePipe, DecimalPipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -52,22 +53,48 @@ import { ReportCard } from './report-card';
                 <p-message severity="warn" styleClass="mb-5">La dernière mise à jour a échoué, donc les rapports montrent les données précédentes. {{ f.message }}</p-message>
             }
             @if (brief(); as b) {
-                <section class="brief" aria-label="L'essentiel du mois">
-                    @for (i of b.figures; track i.cle) {
-                        <div>
-                            <p>{{ i.fiche }}, {{ i.libelle }}</p>
-                            <p class="big" [countUp]="i.valeur"></p>
-                            <p class="text-sm">{{ i.change }}</p>
+                <section class="cockpit" aria-label="L'essentiel du mois">
+                    <div class="lead">
+                        <p>{{ b.lead.fiche }}, {{ b.lead.libelle }} en {{ b.lead.mois }}</p>
+                        <p class="huge" [countUp]="b.lead.valeur"></p>
+                        <p [class]="tone(b.lead)">{{ change(b.lead) }}</p>
+                        @if (b.trend; as t) {
+                            <div class="trend">
+                                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                                    <path class="wash" [attr.d]="t.line + 'V100H0Z'" />
+                                    <path class="curve" [attr.d]="t.line" vector-effect="non-scaling-stroke" />
+                                </svg>
+                                <ul>
+                                    @for (m of t.months; track m.mois; let n = $index) {
+                                        <li [style.left.%]="(n * 100) / (t.months.length - 1)" [title]="(m.mois | date: 'MMMM y') + ' : ' + (m.valeur | number: '1.0-0')">
+                                            <span [style.top.%]="m.top"></span><small>{{ m.mois | date: 'MMM' }}</small>
+                                        </li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+                    </div>
+                    <div class="side">
+                        @for (i of b.others; track i.cle) {
+                            <div class="other">
+                                <p>{{ i.fiche }}, {{ i.libelle }}</p>
+                                <p class="big" [countUp]="i.valeur"></p>
+                                <p class="text-sm" [class]="tone(i)">{{ change(i) }}</p>
+                            </div>
+                        }
+                        <div class="todo">
+                            <p>{{ b.points.length ? 'À traiter' : 'Rien à traiter pour le moment' }}</p>
+                            <ul>
+                                @for (p of b.points.slice(0, b.others.length > 1 ? 2 : 3); track p.cle) {
+                                    <li [class]="p.gravite"><i class="pi" [class]="p.gravite === 'info' ? 'pi-info-circle' : 'pi-exclamation-circle'" aria-hidden="true"></i>{{ p.titre }}</li>
+                                }
+                            </ul>
+                            <a routerLink="/decisions">{{ b.points.length > 1 ? 'Voir les ' + b.points.length + ' points' : 'Ouvrir le tableau de décision' }}</a>
                         </div>
-                    }
-                    <a routerLink="/decisions">
-                        <p>À traiter</p>
-                        <p class="big">{{ b.points }} {{ b.points > 1 ? 'points' : 'point' }}</p>
-                        <p class="text-sm underline underline-offset-4">{{ b.urgent ? b.urgent + (b.urgent > 1 ? ' urgents' : ' urgent') : 'Rien d’urgent' }}</p>
-                    </a>
+                    </div>
                 </section>
             }
-            <div class="report-grid grid grid-cols-1 xl:grid-cols-2 gap-5">
+            <div class="report-grid">
                 @for (r of reports(); track r.nom + version()) {
                     <app-report-card [report]="r" (displayed)="shapes.set(r.nom, $event)" />
                 }
@@ -131,17 +158,26 @@ export class Dashboard {
     error = signal('');
     version = signal(0);
     private steering = signal<Steering | null>(null);
-    /** Le premier chiffre de chaque sujet, et le nombre de points à traiter. */
+    /** Le premier chiffre de chaque sujet : un en grand, deux à côté, puis ce qu'il faut traiter. */
     brief = computed(() => {
         const s = this.steering();
         if (!s?.indicateurs.length) return null;
-        const first = s.indicateurs.filter((i, n) => s.indicateurs.findIndex((x) => x.fiche === i.fiche) === n).slice(0, 3);
-        const figures = first.map((i) => ({
-            ...i,
-            change: i.variation === null ? `en ${i.mois}` : `${i.variation > 0 ? '+' : i.variation < 0 ? '−' : ''}${Math.abs(Math.round(i.variation * 100))} % en ${i.mois}`
-        }));
-        return { figures, points: s.points.length, urgent: s.points.filter((p) => p.gravite === 'urgent').length };
+        const [lead, ...others] = s.indicateurs.filter((i, n) => s.indicateurs.findIndex((x) => x.fiche === i.fiche) === n);
+        return { lead, trend: trendLine(lead), others: others.slice(0, 2), points: s.points };
     });
+
+    change(i: Indicator): string {
+        if (i.variation === null) return 'Pas de mois précédent à comparer';
+        const percent = Math.abs(Math.round(i.variation * 100));
+        return percent ? `${i.variation > 0 ? '+' : '−'}${percent} % par rapport à ${i.mois_precedent}` : `Stable par rapport à ${i.mois_precedent}`;
+    }
+
+    /** Une couleur seulement si la variation est franche et qu'on sait si elle est bonne. */
+    tone(i: Indicator): string {
+        if (i.variation === null || i.sens === 'neutre' || Math.abs(i.variation) < 0.02) return '';
+        return i.variation > 0 === (i.sens === 'haut') ? 'up' : 'down';
+    }
+
     failed = computed(() => (this.sync.history()[0]?.statut === 'echouee' ? this.sync.history()[0] : null));
     updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
 

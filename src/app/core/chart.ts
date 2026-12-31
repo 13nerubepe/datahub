@@ -1,5 +1,5 @@
 import { ChartData } from './warehouse.api';
-import { chartColors } from '@/app/layout/theme';
+import { ambiance, chartColors } from '@/app/layout/theme';
 
 export type Shape = 'barres' | 'barres_horizontales' | 'courbe' | 'aires' | 'secteurs' | 'barres_empilees' | 'barres_groupees' | 'radar' | 'chiffre' | 'tableau';
 
@@ -109,7 +109,9 @@ export function drawing(c: ChartData, shape: Shape, measure: string | null, dark
     const several = c.series.length > 1;
     const labels = labelsOf(c).map(short);
     const name = (s: ChartData['series'][number]) => s.nom ?? measure ?? 'Lignes';
-    const legend = (display: boolean, position = 'bottom') => ({ display, position, labels: { color: text, usePointStyle: true, boxHeight: 7 } });
+    const font = { family: getComputedStyle(document.body).fontFamily, size: 13 };
+    const legend = (display: boolean, position = 'bottom') => ({ display, position, labels: { color: text, font, usePointStyle: true, boxHeight: 7 } });
+    const tooltip = { backgroundColor: ambiance().nav, titleFont: { ...font, weight: 600 }, bodyFont: font, padding: 11, cornerRadius: 6, boxPadding: 5, usePointStyle: true };
     const base = { maintainAspectRatio: false, animation: false, locale: 'fr' };
 
     if (shape === 'secteurs') {
@@ -120,7 +122,7 @@ export function drawing(c: ChartData, shape: Shape, measure: string | null, dark
             type: 'doughnut' as const,
             // La part est écrite dans la légende : on n'a pas à la deviner d'après l'angle.
             data: { labels: labels.map((l, i) => `${l} ${percent(values[i])}`), datasets: [{ data: values, backgroundColor: colors, borderWidth: 2, borderColor: dark ? '#16222f' : '#ffffff' }] },
-            options: { ...base, cutout: '58%', plugins: { legend: legend(true, 'right') } }
+            options: { ...base, cutout: '58%', plugins: { tooltip, legend: legend(true, 'right') } }
         };
     }
     if (shape === 'radar') {
@@ -129,13 +131,15 @@ export function drawing(c: ChartData, shape: Shape, measure: string | null, dark
             data: { labels, datasets: c.series.map((s, i) => ({ label: name(s), data: s.valeurs, borderColor: colors[i], backgroundColor: `${colors[i]}33`, borderWidth: 2, pointRadius: 3 })) },
             options: {
                 ...base,
-                plugins: { legend: legend(several) },
-                scales: { r: { beginAtZero: true, grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text, font: { size: 12 } }, ticks: { color: text, backdropColor: 'transparent', maxTicksLimit: 5 } } }
+                plugins: { tooltip, legend: legend(several) },
+                scales: { r: { beginAtZero: true, grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text, font }, ticks: { color: text, font, backdropColor: 'transparent', maxTicksLimit: 5 } } }
             }
         };
     }
-    const labelAxis = { stacked, ticks: { color: text, autoSkip: !horizontal }, grid: { display: false } };
-    const valueAxis = { stacked, beginAtZero: true, ticks: { color: text, maxTicksLimit: 6 }, grid: { color: grid } };
+    /** Du plus grand au plus petit : le premier est mis en avant. */
+    const ranked = !c.par_mois && !c.ordonne && labels.length > 2 && c.series[0].valeurs.every((v, n, all) => !n || v <= all[n - 1]);
+    const labelAxis = { stacked, ticks: { color: text, font, autoSkip: !horizontal }, grid: { display: false }, border: { color: grid } };
+    const valueAxis = { stacked, beginAtZero: true, ticks: { color: text, font, maxTicksLimit: 6 }, grid: { color: grid }, border: { display: false } };
     return {
         type: line ? ('line' as const) : ('bar' as const),
         data: {
@@ -146,20 +150,30 @@ export function drawing(c: ChartData, shape: Shape, measure: string | null, dark
                           label: name(s),
                           data: s.valeurs,
                           borderColor: colors[i],
-                          backgroundColor: shape === 'aires' ? `${colors[i]}${several ? 'aa' : '33'}` : colors[i],
-                          fill: shape === 'aires' ? (i ? '-1' : 'origin') : false,
-                          borderWidth: 2,
+                          backgroundColor: shape === 'aires' ? `${colors[i]}${several ? 'aa' : '33'}` : `${colors[i]}1c`,
+                          // Une courbe seule porte un voile léger jusqu'à zéro ; à plusieurs, il brouillerait la lecture.
+                          fill: shape === 'aires' ? (i ? '-1' : 'origin') : several ? false : 'origin',
+                          borderWidth: 2.5,
+                          pointBackgroundColor: colors[i],
+                          pointHoverRadius: 6,
                           pointRadius: labels.length > 18 ? 0 : 3,
                           tension: 0
                       }
-                    : { label: name(s), data: s.valeurs, backgroundColor: colors[i], maxBarThickness: 48, ...(c.ordonne ? { categoryPercentage: 1, barPercentage: 0.96, maxBarThickness: 200 } : {}) }
+                    : {
+                          label: name(s),
+                          data: s.valeurs,
+                          backgroundColor: !several && ranked ? s.valeurs.map((_, n) => (n ? `${colors[i]}80` : colors[i])) : colors[i],
+                          borderRadius: stacked ? 0 : 4,
+                          maxBarThickness: 44,
+                          ...(c.ordonne ? { categoryPercentage: 1, barPercentage: 0.96, maxBarThickness: 200 } : {})
+                      }
             )
         },
         options: {
             ...base,
             indexAxis: horizontal ? 'y' : 'x',
             interaction: { mode: 'index', axis: horizontal ? 'y' : 'x', intersect: false },
-            plugins: { legend: legend(several) },
+            plugins: { tooltip, legend: legend(several) },
             scales: horizontal ? { x: valueAxis, y: labelAxis } : { x: labelAxis, y: valueAxis }
         }
     };

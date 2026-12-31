@@ -10,6 +10,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
+import { trendLine } from '@/app/core/trend';
 import { CountUp } from '@/app/core/count-up';
 import { SessionService } from '@/app/core/session.service';
 import { apiError, Decision, DecisionInput, Indicator, Point, Steering, WarehouseApi } from '@/app/core/warehouse.api';
@@ -258,17 +259,7 @@ export class SteeringPage {
         return i.variation > 0 === (i.sens === 'haut') ? 'trend-good' : 'trend-bad';
     }
 
-    /** Petite courbe à partir de zéro, pour ne pas exagérer les écarts. */
-    curve(i: Indicator): { line: string; end: number } | null {
-        const values = i.historique.map((h) => h.valeur ?? 0);
-        // Les mois d'avant les premières données ne sont pas des zéros.
-        while (values.length && !values[0]) values.shift();
-        if (values.length < 2) return null;
-        const top = Math.max(...values, 0) || 1;
-        const low = Math.min(...values, 0);
-        const y = values.map((v) => Math.round(96 - ((v - low) / (top - low)) * 88));
-        return { line: 'M' + y.map((v, n) => `${((n * 100) / (y.length - 1)).toFixed(1)} ${v}`).join('L'), end: y[y.length - 1] };
-    }
+    curve = (i: Indicator) => trendLine(i);
 
     private async act(action: Observable<unknown>) {
         this.busy.set(true);

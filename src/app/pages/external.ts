@@ -4,86 +4,102 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
-import { TextareaModule } from 'primeng/textarea';
 import { apiError, BuiltTable, ExternalLink, WarehouseApi } from '@/app/core/warehouse.api';
 
 /** Liens de lecture pour Power BI, Excel ou Google Sheets : les données s'y actualisent sans nouvel export. */
 @Component({
-    imports: [FormsModule, ButtonModule, CheckboxModule, InputTextModule, MessageModule, SelectModule, TextareaModule, DatePipe],
+    imports: [FormsModule, ButtonModule, InputTextModule, MessageModule, SelectModule, DatePipe],
     template: `
         <div class="page-head"><h1 class="text-2xl font-semibold">Power BI et autres logiciels</h1></div>
         @if (error()) {
             <p-message severity="error" styleClass="mb-5">{{ error() }}</p-message>
         }
 
-        <form class="card" (ngSubmit)="create()">
-            <h2 class="text-xl font-semibold mb-4">1. Créer un lien</h2>
-            <div class="flex flex-wrap items-end gap-3">
-                <div class="field grow max-w-sm">
-                    <label for="name">Pour quoi, ou pour qui ?</label>
-                    <input pInputText id="name" name="name" maxlength="60" placeholder="Par exemple Power BI de la direction" [(ngModel)]="name" />
-                </div>
-                <p-button type="submit" label="Créer le lien" [loading]="busy()" [disabled]="!name.trim()" />
-            </div>
-            <div class="flex items-start gap-3 mt-4">
-                <p-checkbox [binary]="true" inputId="detail" name="detail" [(ngModel)]="detail" />
-                <label for="detail">Donner aussi les données détaillées (Silver)<span class="block text-sm text-muted-color">Sans cette case, le lien ne montre que les rapports résumés (Gold).</span></label>
-            </div>
-            <p class="text-sm text-muted-color mt-4">Toute personne qui a ce lien peut lire ces données. Donnez-le comme un mot de passe, et supprimez-le quand il ne sert plus.</p>
-        </form>
-
-        @if (secret()) {
-            <div class="card">
-                <h2 class="text-xl font-semibold mb-1">2. L'utiliser</h2>
-                <p class="text-muted-color mb-5">Copiez ce qu'il vous faut maintenant : pour votre sécurité, ce lien ne sera plus affiché ensuite.</p>
-                @if (available().length) {
-                    <div class="flex flex-wrap gap-4 mb-6">
-                        <div class="field">
-                            <label for="tool">Logiciel</label>
-                            <p-select inputId="tool" [options]="tools" optionLabel="label" optionValue="value" [ngModel]="tool()" (ngModelChange)="tool.set($event)" styleClass="w-64" />
-                        </div>
-                        <div class="field">
-                            <label for="table">Table</label>
-                            <p-select inputId="table" [options]="available()" optionLabel="nom" optionValue="nom" [ngModel]="table().nom" (ngModelChange)="chosen.set($event)" styleClass="w-72 max-w-full" />
-                        </div>
-                    </div>
-                    <ol class="steps">
-                        @for (s of steps(); track $index) {
-                            <li class="pb-1">{{ s }}</li>
+        <div class="share">
+            <form class="card" (ngSubmit)="create()">
+                <fieldset>
+                    <legend>Où voulez-vous ouvrir vos rapports ?</legend>
+                    <div class="tiles">
+                        @for (t of tools; track t.value) {
+                            <label class="tile" [class.on]="tool() === t.value">
+                                <input type="radio" name="tool" [value]="t.value" [checked]="tool() === t.value" (change)="tool.set(t.value)" />
+                                <i class="pi" [class]="t.icon" aria-hidden="true"></i>
+                                <span>{{ t.label }}</span>
+                            </label>
                         }
-                    </ol>
-                    <textarea pTextarea readonly rows="6" class="w-full mt-5 font-mono text-sm" aria-label="Texte à copier" [value]="text()" #field (focus)="field.select()"></textarea>
-                    <p-button [label]="copied() === text() ? 'Copié' : 'Copier'" [icon]="copied() === text() ? 'pi pi-check' : 'pi pi-copy'" styleClass="mt-3" (onClick)="copy(field)" />
-                    @if (local) {
-                        <p class="text-sm text-muted-color mt-4">DataHub est installé sur cet ordinateur : le lien marche seulement ici, et quand DataHub est ouvert.</p>
-                    }
-                } @else {
-                    <p>Aucune table n'est encore construite. Préparez d'abord vos rapports.</p>
-                }
-            </div>
-        }
+                    </div>
+                </fieldset>
 
-        <div class="card">
-            <h2 class="text-xl font-semibold mb-2">Liens existants</h2>
-            @for (l of links(); track l.id) {
-                <div class="flex flex-wrap items-center gap-3 py-3 border-b border-surface last:border-0">
-                    <span class="grow min-w-48">
-                        <span class="block font-medium">{{ l.nom }}</span>
-                        <span class="flex flex-wrap gap-x-5 text-sm text-muted-color">
-                            <span>{{ l.detail ? 'Rapports et données détaillées' : 'Rapports seulement' }}</span>
-                            <span>Créé le {{ l.cree_le | date: 'd MMM y' }}</span>
-                            <span>{{ l.dernier_usage ? 'Utilisé le ' + (l.dernier_usage | date: "d MMM 'à' HH:mm") : 'Pas encore utilisé' }}</span>
+                @if (!secret()) {
+                    <fieldset>
+                        <legend>Que voulez-vous y voir ?</legend>
+                        <div class="tiles two">
+                            <label class="tile" [class.on]="!detail()">
+                                <input type="radio" name="detail" [checked]="!detail()" (change)="detail.set(false)" />
+                                <i class="pi pi-chart-bar" aria-hidden="true"></i>
+                                <span>Les rapports<small>Les totaux, par mois ou par produit</small></span>
+                            </label>
+                            <label class="tile" [class.on]="detail()">
+                                <input type="radio" name="detail" [checked]="detail()" (change)="detail.set(true)" />
+                                <i class="pi pi-list" aria-hidden="true"></i>
+                                <span>Les rapports et chaque ligne<small>Par exemple, chaque vente</small></span>
+                            </label>
+                        </div>
+                    </fieldset>
+                    <div class="flex flex-wrap items-end gap-3">
+                        <div class="field grow max-w-sm">
+                            <label for="name">Nom du lien (facultatif)</label>
+                            <input pInputText id="name" name="name" maxlength="60" [placeholder]="label()" [(ngModel)]="name" />
+                        </div>
+                        <p-button type="submit" label="Créer le lien" icon="pi pi-link" [loading]="busy()" />
+                    </div>
+                } @else {
+                    @if (available().length) {
+                        <ol class="steps">
+                            @for (s of steps(); track $index) {
+                                <li class="pb-1">{{ s }}</li>
+                            }
+                        </ol>
+                        <div class="copy">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <p-select [options]="available()" optionLabel="nom" optionValue="nom" ariaLabel="Table à ouvrir" [ngModel]="table().nom" (ngModelChange)="chosen.set($event)" styleClass="w-72 max-w-full" />
+                                <p-button type="button" [label]="copied() === text() ? 'Copié' : 'Copier'" [icon]="copied() === text() ? 'pi pi-check' : 'pi pi-copy'" (onClick)="copy(field)" />
+                            </div>
+                            <textarea readonly rows="6" aria-label="Texte à copier" [value]="text()" #field (focus)="field.select()"></textarea>
+                        </div>
+                        <p class="flex gap-2 text-sm text-muted-color">
+                            <i class="pi pi-lock mt-1" aria-hidden="true"></i>
+                            <span
+                                >Copiez-le maintenant, il ne sera plus affiché. Il ouvre vos données sans mot de passe : ne l'envoyez qu'aux bonnes personnes.{{
+                                    local ? ' Il marche sur cet ordinateur seulement, quand DataHub est ouvert.' : ''
+                                }}</span
+                            >
+                        </p>
+                    } @else {
+                        <p>Aucune table n'est encore construite. Préparez d'abord vos rapports.</p>
+                    }
+                    <div><p-button type="button" label="Créer un autre lien" severity="secondary" [text]="true" (onClick)="secret.set('')" /></div>
+                }
+            </form>
+
+            <section class="card" aria-labelledby="links">
+                <h2 id="links" class="text-xl font-semibold mb-2">Vos liens</h2>
+                @for (l of links(); track l.id) {
+                    <div class="flex items-start gap-3 py-3 border-b border-surface last:border-0">
+                        <span class="grow min-w-0">
+                            <span class="block font-medium break-words">{{ l.nom }}</span>
+                            <span class="block text-sm text-muted-color">{{ l.detail ? 'Rapports et chaque ligne' : 'Rapports' }}</span>
+                            <span class="block text-sm text-muted-color">{{ l.dernier_usage ? 'Utilisé le ' + (l.dernier_usage | date: "d MMM 'à' HH:mm") : 'Créé le ' + (l.cree_le | date: 'd MMM y') + ', pas encore utilisé' }}</span>
                         </span>
-                    </span>
-                    <p-button label="Supprimer" severity="danger" [text]="true" size="small" (onClick)="remove(l)" />
-                </div>
-            } @empty {
-                <p class="text-muted-color">Aucun lien pour le moment.</p>
-            }
+                        <p-button icon="pi pi-trash" severity="danger" [text]="true" size="small" [ariaLabel]="'Supprimer ' + l.nom" (onClick)="remove(l)" />
+                    </div>
+                } @empty {
+                    <p class="text-muted-color">Aucun lien pour le moment.</p>
+                }
+            </section>
         </div>
     `
 })
@@ -94,11 +110,11 @@ export class External {
 
     local = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     tools = [
-        { value: 'powerbi', label: 'Power BI Desktop' },
-        { value: 'excel', label: 'Excel (données actualisables)' },
+        { value: 'powerbi', label: 'Power BI', icon: 'pi-chart-bar' },
+        { value: 'excel', label: 'Excel', icon: 'pi-file-excel' },
         // Google lit les liens depuis internet : impossible avec un DataHub installé sur un PC.
-        ...(this.local ? [] : [{ value: 'sheets', label: 'Google Sheets' }]),
-        { value: 'autre', label: 'Autre logiciel' }
+        ...(this.local ? [] : [{ value: 'sheets', label: 'Google Sheets', icon: 'pi-google' }]),
+        { value: 'autre', label: 'Autre logiciel', icon: 'pi-globe' }
     ];
 
     links = signal<ExternalLink[]>([]);
@@ -111,7 +127,8 @@ export class External {
     error = signal('');
     busy = signal(false);
     name = '';
-    detail = false;
+    detail = signal(false);
+    label = computed(() => this.tools.find((t) => t.value === this.tool())!.label);
 
     available = computed(() => this.tables().filter((t) => t.niveau === 'gold' || this.withDetail()));
     table = computed(() => this.available().find((t) => t.nom === this.chosen()) ?? this.available()[0]);
@@ -120,19 +137,19 @@ export class External {
         () =>
             ({
                 powerbi: [
-                    'Dans Power BI Desktop, onglet Accueil, choisissez « Obtenir les données », puis « Requête vide ».',
-                    'Ouvrez « Éditeur avancé », effacez tout, puis collez le texte ci-dessous.',
-                    'Si Power BI demande un type d’accès, choisissez « Anonyme ». Cliquez ensuite sur « Fermer et appliquer ».',
-                    'Plus tard, le bouton « Actualiser » relira les dernières données. Recommencez avec chaque table voulue.'
+                    'Dans Power BI Desktop, onglet Accueil, choisissez « Obtenir les données », puis « Requête vide ».',
+                    'Ouvrez « Éditeur avancé », effacez tout, puis collez le texte ci-dessous.',
+                    'Si Power BI demande un type d’accès, choisissez « Anonyme ». Cliquez ensuite sur « Fermer et appliquer ».',
+                    'Plus tard, le bouton « Actualiser » relira les dernières données. Recommencez avec chaque table voulue.'
                 ],
                 excel: [
-                    'Dans Excel, onglet Données, choisissez « Obtenir des données », « À partir d’autres sources », puis « Requête vide ».',
-                    'Ouvrez « Éditeur avancé », effacez tout, puis collez le texte ci-dessous.',
-                    'Si Excel demande un type d’accès, choisissez « Anonyme ». Cliquez ensuite sur « Fermer et charger ».',
-                    'Plus tard, « Actualiser tout » relira les dernières données.'
+                    'Dans Excel, onglet Données, choisissez « Obtenir des données », « À partir d’autres sources », puis « Requête vide ».',
+                    'Ouvrez « Éditeur avancé », effacez tout, puis collez le texte ci-dessous.',
+                    'Si Excel demande un type d’accès, choisissez « Anonyme ». Cliquez ensuite sur « Fermer et charger ».',
+                    'Plus tard, « Actualiser tout » relira les dernières données.'
                 ],
                 sheets: ['Ouvrez une feuille Google Sheets et cliquez sur la première case.', 'Collez la formule ci-dessous, puis validez. Google relit les données environ une fois par heure.'],
-                autre: ['Dans votre logiciel, choisissez une source « Web », « URL » ou « API ».', 'Collez la première adresse pour du JSON, ou la seconde pour du CSV.']
+                autre: ['Dans votre logiciel, choisissez une source « Web », « URL » ou « API ».', 'Collez la première adresse pour du JSON, ou la seconde pour du CSV.']
             })[this.tool()]!
     );
 
@@ -172,8 +189,8 @@ export class External {
         this.busy.set(true);
         this.error.set('');
         try {
-            const { secret } = await firstValueFrom(this.api.addExternalLink(this.name, this.detail));
-            this.withDetail.set(this.detail);
+            const { secret } = await firstValueFrom(this.api.addExternalLink(this.name.trim() || this.label(), this.detail()));
+            this.withDetail.set(this.detail());
             this.secret.set(secret);
             this.name = '';
             await this.load();
@@ -197,7 +214,7 @@ export class External {
     remove(l: ExternalLink) {
         this.confirm.confirm({
             header: 'Supprimer ce lien ?',
-            message: `Les fichiers qui utilisent « ${l.nom} » garderont leurs données, mais ne pourront plus les actualiser.`,
+            message: `Les fichiers qui utilisent « ${l.nom} » garderont leurs données, mais ne pourront plus les actualiser.`,
             acceptLabel: 'Supprimer',
             rejectLabel: 'Annuler',
             acceptButtonProps: { severity: 'danger' },

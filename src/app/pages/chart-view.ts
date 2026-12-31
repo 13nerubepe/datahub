@@ -21,6 +21,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                 optionDisabled="disabled"
                 size="small"
                 appendTo="body"
+                styleClass="shape-select"
                 scrollHeight="26rem"
                 ariaLabel="Forme du graphique"
                 [ngModel]="shape()"
@@ -28,7 +29,9 @@ import { LayoutService } from '@/app/layout/service/layout.service';
                 panelStyleClass="shape-panel"
             >
                 <ng-template #selectedItem let-s>
-                    <span class="flex items-center gap-2"><i [class]="'pi ' + s.icon"></i>{{ s.label }}</span>
+                    <span class="flex items-center gap-2" [title]="s.label"
+                        ><i [class]="'pi ' + s.icon"></i><span class="shape-name">{{ s.label }}</span></span
+                    >
                 </ng-template>
                 <ng-template #item let-s>
                     <span class="flex items-start gap-3">

@@ -22,10 +22,12 @@ interface Draft {
 @Component({
     imports: [FormsModule, RouterLink, ButtonModule, InputTextModule, MessageModule, SelectModule],
     template: `
-        <div class="page-head"><h1 class="text-2xl font-semibold">Mes rapports</h1></div>
-        @if (models(); as m) {
-            <p class="page-intro">Rapports préparés pour votre activité : {{ m.secteur }}. Pour chaque sujet, indiquez la table où se trouvent les informations.</p>
-        }
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Mes rapports</h1>
+            @if (models()?.tables?.length) {
+                <a pButton severity="secondary" [outlined]="true" routerLink="/traitement/nouvelle-table"><i class="pi pi-plus"></i> Créer un autre rapport</a>
+            }
+        </div>
 
         @if (error()) {
             <p-message severity="error" styleClass="mb-6">{{ error() }}</p-message>
@@ -149,12 +151,6 @@ interface Draft {
                     </div>
                 }
             </div>
-        }
-        @if (models()) {
-            <p class="text-muted-color">
-                Il vous faut un autre rapport ? Créez-le vous-même dans <a routerLink="/traitement" class="text-primary hover:underline">Traitement</a>, ou demandez-le à
-                <a routerLink="/assistant" class="text-primary hover:underline">l'assistant IA</a>.
-            </p>
         }
     `
 })
