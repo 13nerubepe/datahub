@@ -20,7 +20,6 @@ const LOCAL = 'http://localhost:11434/v1';
     imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, LevelMark, MessageModule, TableModule, TagModule, TextareaModule],
     template: `
         <div class="page-head"><h1 class="text-2xl font-semibold">Assistant IA</h1></div>
-        <p class="page-intro">Décrivez ce que vous voulez savoir. L'IA propose les tables Silver et Gold, et vous décidez de ce qui est construit.</p>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>
