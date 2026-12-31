@@ -10,7 +10,7 @@ import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { ScheduleCard } from './schedule-card';
+import { ScheduleButton } from './schedule-button';
 import { SourceRemoval } from '@/app/core/source-removal.service';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Protection, Source, SourceTable, Sync, TableChoice, WarehouseApi } from '@/app/core/warehouse.api';
@@ -38,11 +38,12 @@ const STATUS = {
 const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construction: 'Construction des tables' };
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, MessageModule, ScheduleCard, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe],
+    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, MessageModule, ScheduleButton, SelectModule, TableModule, TagModule, DatePipe, DecimalPipe],
     template: `
         <div class="page-head">
             <h1 class="text-2xl font-semibold">Sources</h1>
             <div class="flex flex-wrap gap-2">
+                <app-schedule-button />
                 <a pButton severity="secondary" [outlined]="true" routerLink="/sources/fichiers"><i class="pi pi-upload"></i> Envoyer des fichiers</a>
                 <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter"><i class="pi pi-plus"></i> Ajouter une source</a>
                 <p-button label="Enregistrer et copier" icon="pi pi-sync" [loading]="saving() || sync.running()" [disabled]="!drafts().length" (onClick)="save()" />
@@ -60,9 +61,12 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
             <div class="card"><p>Aucune source pour le moment. Envoyez un fichier Excel ou CSV, ou ajoutez la base de données de votre logiciel.</p></div>
         }
 
-        @if (drafts().length > 1) {
-            <div class="flex justify-end mb-3">
-                <button type="button" class="text-primary hover:underline cursor-pointer" (click)="toggleAll()">{{ allOpen() ? 'Tout réduire' : 'Tout ouvrir' }}</button>
+        @if (drafts().length) {
+            <div class="flex justify-end gap-6 mb-3">
+                <button type="button" class="text-primary hover:underline cursor-pointer" title="Pour voir une table ajoutée à l'instant dans une source" (click)="load(true)">Actualiser la liste</button>
+                @if (drafts().length > 1) {
+                    <button type="button" class="text-primary hover:underline cursor-pointer" (click)="toggleAll()">{{ allOpen() ? 'Tout réduire' : 'Tout ouvrir' }}</button>
+                }
             </div>
         }
 
@@ -136,14 +140,9 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
         }
 
         @if (loaded()) {
-            <p class="text-muted-color mb-6">
-                La liste des tables est relue toutes les 5 minutes.
-                <button type="button" class="text-primary hover:underline cursor-pointer" (click)="load(true)">Actualiser maintenant</button>
-                @if (hidden().length) {
-                    <span class="block mt-1">Supprimées de cette liste : {{ hidden().join(', ') }}. <button type="button" class="text-primary hover:underline cursor-pointer" (click)="restore()">Les remettre</button></span>
-                }
-            </p>
-            <app-schedule-card />
+            @if (hidden().length) {
+                <p class="text-muted-color mb-6">Supprimées de cette liste : {{ hidden().join(', ') }}. <button type="button" class="text-primary hover:underline cursor-pointer" (click)="restore()">Les remettre</button></p>
+            }
             <div class="card">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
                     <h2 class="text-xl font-semibold m-0">Historique</h2>

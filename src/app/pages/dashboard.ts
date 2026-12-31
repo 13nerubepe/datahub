@@ -13,11 +13,12 @@ import { apiError, blobError, Models, Report, saveBlob, Steering, WarehouseApi }
 import { ambiance } from '@/app/layout/theme';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
 import { RecentImports } from './recent-imports';
+import { ScheduleButton } from './schedule-button';
 import { ReportCard } from './report-card';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, StructureBadge, DatePipe],
+    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, ScheduleButton, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -34,7 +35,7 @@ import { ReportCard } from './report-card';
                     <p-menu #menu [model]="exports" [popup]="true" appendTo="body" />
                     <p-button label="Exporter" icon="pi pi-download" severity="secondary" [outlined]="true" [loading]="exporting()" (onClick)="menu.toggle($event)" />
                     @if (service.canEdit()) {
-                        <a pButton severity="secondary" [text]="true" routerLink="/sources" fragment="automatique"><i class="pi pi-clock"></i> Automatiser</a>
+                        <app-schedule-button />
                         <a pButton severity="secondary" [outlined]="true" routerLink="/rapports">Choisir les rapports</a>
                         <span [title]="updated() ? 'Dernière mise à jour : ' + (updated() | date: 'd MMMM, HH:mm') : ''"><p-button label="Actualiser les données" icon="pi pi-sync" [loading]="sync.running()" (onClick)="refresh()" /></span>
                     }

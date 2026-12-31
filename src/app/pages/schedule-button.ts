@@ -6,6 +6,7 @@ import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
+import { DialogModule } from 'primeng/dialog';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { SessionService } from '@/app/core/session.service';
@@ -13,10 +14,9 @@ import { apiError, Schedule, WarehouseApi } from '@/app/core/warehouse.api';
 
 /** Heure à laquelle DataHub recopie seul les données et met les rapports à jour. */
 @Component({
-    selector: 'app-schedule-card',
+    selector: 'app-schedule-form',
     imports: [FormsModule, ButtonModule, CheckboxModule, InputTextModule, MessageModule, SelectModule, DatePipe],
     template: `
-        <h2 class="text-xl font-semibold mb-1">Mise à jour automatique</h2>
         <p class="text-muted-color mb-5">DataHub relit vos sources et refait les rapports sans vous. Un fichier envoyé, lui, ne change que si vous l'envoyez de nouveau.</p>
         @if (error()) {
             <p-message severity="error">{{ error() }}</p-message>
@@ -26,18 +26,18 @@ import { apiError, Schedule, WarehouseApi } from '@/app/core/warehouse.api';
                 <div class="flex flex-wrap items-end gap-3">
                     <div class="field">
                         <label for="often">Fréquence</label>
-                        <p-select inputId="often" name="often" [options]="often" optionLabel="label" optionValue="value" [(ngModel)]="p.frequence" styleClass="w-56" />
+                        <p-select inputId="often" name="often" [options]="often" optionLabel="label" optionValue="value" [(ngModel)]="p.frequence" appendTo="body" styleClass="w-56" />
                     </div>
                     @if (p.frequence === 'heures') {
                         <div class="field">
                             <label for="hours">Toutes les</label>
-                            <p-select inputId="hours" name="hours" [options]="hours" optionLabel="label" optionValue="value" [(ngModel)]="p.heures" styleClass="w-40" />
+                            <p-select inputId="hours" name="hours" [options]="hours" optionLabel="label" optionValue="value" [(ngModel)]="p.heures" appendTo="body" styleClass="w-40" />
                         </div>
                     }
                     @if (p.frequence === 'semaine') {
                         <div class="field">
                             <label for="day">Jour</label>
-                            <p-select inputId="day" name="day" [options]="days" optionLabel="label" optionValue="value" [(ngModel)]="p.jour" styleClass="w-40" />
+                            <p-select inputId="day" name="day" [options]="days" optionLabel="label" optionValue="value" [(ngModel)]="p.jour" appendTo="body" styleClass="w-40" />
                         </div>
                     }
                     @if (p.frequence === 'jour' || p.frequence === 'semaine') {
@@ -46,7 +46,7 @@ import { apiError, Schedule, WarehouseApi } from '@/app/core/warehouse.api';
                             <input pInputText id="time" name="time" type="time" required [(ngModel)]="p.heure" />
                         </div>
                     }
-                    <p-button type="submit" label="Enregistrer" severity="secondary" [outlined]="true" [loading]="busy()" [disabled]="!p.heure" />
+                    <p-button type="submit" label="Enregistrer" icon="pi pi-check" [loading]="busy()" [disabled]="!p.heure" />
                 </div>
                 @if (p.frequence !== 'jamais') {
                     <div class="flex items-start gap-3 mt-5">
@@ -62,10 +62,9 @@ import { apiError, Schedule, WarehouseApi } from '@/app/core/warehouse.api';
                 </p>
             }
         }
-    `,
-    host: { class: 'card block', id: 'automatique' }
+    `
 })
-export class ScheduleCard {
+class ScheduleForm {
     private api = inject(WarehouseApi);
     private messages = inject(MessageService);
     session = inject(SessionService);
@@ -105,4 +104,21 @@ export class ScheduleCard {
             this.busy.set(false);
         }
     }
+}
+
+/** Bouton qui ouvre le réglage, pour ne pas occuper de place dans la page. */
+@Component({
+    selector: 'app-schedule-button',
+    imports: [ButtonModule, DialogModule, ScheduleForm],
+    template: `
+        <p-button label="Automatiser" icon="pi pi-clock" severity="secondary" [text]="true" (onClick)="open.set(true)" />
+        <p-dialog [visible]="open()" (visibleChange)="open.set($event)" [modal]="true" [draggable]="false" [dismissableMask]="true" header="Mise à jour automatique" appendTo="body" [style]="{ width: '40rem', maxWidth: '94vw' }">
+            @if (open()) {
+                <app-schedule-form />
+            }
+        </p-dialog>
+    `
+})
+export class ScheduleButton {
+    open = signal(false);
 }
