@@ -102,45 +102,62 @@ import { ReportCard } from './report-card';
         } @else if (!service.canEdit()) {
             <div class="card"><p>Aucun rapport n'est encore prêt. Le responsable de votre structure doit d'abord ajouter les données.</p></div>
         } @else if (models(); as m) {
-            <div class="card">
-                <h2 class="text-xl font-semibold mb-1">Deux étapes avant vos premiers rapports</h2>
-                <p class="text-muted-color mb-6">Comptez quelques minutes si vos données sont dans un fichier Excel ou CSV.</p>
-                <ol class="steps">
-                    <li [class.done]="m.tables.length">
-                        <h3 class="font-semibold">Ajoutez vos données</h3>
+            <section class="cockpit welcome-panel" aria-labelledby="next">
+                <div class="lead">
+                    <h2 id="next">{{ m.tables.length ? 'Plus qu’une étape.' : 'Commençons par vos données.' }}</h2>
+                    <p>{{ m.tables.length ? 'DataHub reconnaît la plupart de vos colonnes. Vous confirmez, et vos graphiques apparaissent ici.' : 'Un fichier Excel suffit pour voir vos premiers graphiques.' }}</p>
+                    <div class="flex flex-wrap items-center gap-x-7 gap-y-3 mt-6">
                         @if (m.tables.length) {
-                            <p class="text-muted-color mb-3">C'est fait : {{ m.tables.length }} {{ m.tables.length > 1 ? 'tables copiées' : 'table copiée' }}.</p>
-                            <a pButton severity="secondary" [outlined]="true" size="small" routerLink="/sources/fichiers">Ajouter d'autres données</a>
+                            <a routerLink="/rapports" class="gold">Préparer mes rapports</a>
+                            <a routerLink="/sources/fichiers" class="plain-link">Ajouter d'autres données</a>
                         } @else {
-                            <p class="text-muted-color mb-3">Envoyez un fichier, ou connectez la base de données de votre logiciel.</p>
-                            <div class="flex flex-wrap gap-2">
-                                <a pButton routerLink="/sources/fichiers"><i class="pi pi-upload"></i> Envoyer un fichier</a>
-                                <a pButton severity="secondary" [outlined]="true" routerLink="/sources/ajouter">Connecter une base</a>
-                            </div>
+                            <a routerLink="/sources/fichiers" class="gold">Envoyer un fichier</a>
+                            <a routerLink="/sources/ajouter" class="plain-link">Connecter une base</a>
                         }
+                    </div>
+                </div>
+                <ol class="side">
+                    <li [class.done]="m.tables.length">
+                        <i class="pi" [class]="m.tables.length ? 'pi-check' : 'pi-upload'" aria-hidden="true"></i>
+                        <span
+                            ><strong>Vos données</strong><small>{{ m.tables.length ? m.tables.length + (m.tables.length > 1 ? ' tables copiées' : ' table copiée') : 'À envoyer ou à connecter' }}</small></span
+                        >
                     </li>
                     <li>
-                        <h3 class="font-semibold">Indiquez où se trouve chaque information</h3>
-                        <p class="text-muted-color mb-3">DataHub reconnaît la plupart des colonnes, et vous corrigez si besoin.</p>
-                        <a pButton routerLink="/rapports" [class.p-disabled]="!m.tables.length" [attr.aria-disabled]="!m.tables.length" [attr.tabindex]="m.tables.length ? null : -1">Préparer mes rapports</a>
+                        <i class="pi pi-sliders-h" aria-hidden="true"></i>
+                        <span><strong>Vos rapports</strong><small>À préparer</small></span>
+                    </li>
+                    <li>
+                        <i class="pi pi-chart-line" aria-hidden="true"></i>
+                        <span><strong>Votre tableau de bord</strong><small>Il se remplit tout seul</small></span>
                     </li>
                 </ol>
-            </div>
-            <div class="card">
-                <h2 class="text-xl font-semibold mb-1">Ce que vous obtiendrez</h2>
-                <p class="text-muted-color mb-5">Rapports préparés pour : {{ m.secteur }}</p>
-                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-6">
-                    @for (f of m.fiches; track f.id) {
-                        <div>
-                            <h3 class="font-semibold mb-2">{{ f.titre }}</h3>
-                            <ul class="flex flex-col gap-1 text-muted-color">
-                                @for (r of f.rapports; track r) {
-                                    <li>{{ r }}</li>
+            </section>
+
+            <h2 class="text-xl font-semibold mt-8 mb-4">Ce que vous verrez ici</h2>
+            <div class="report-grid">
+                @for (r of ghosts(); track r.title) {
+                    <a class="card mb-0! ghost" [routerLink]="m.tables.length ? '/rapports' : '/sources/fichiers'">
+                        <h3 class="font-semibold text-lg">{{ r.title }}</h3>
+                        <p class="text-muted-color">{{ r.topic }}</p>
+                        <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-hidden="true">
+                            @switch (r.shape) {
+                                @case ('line') {
+                                    <path class="wash" d="M0 104L80 88L160 94L240 52L320 66L400 24V150H0Z" />
+                                    <path class="curve" d="M0 104L80 88L160 94L240 52L320 66L400 24" vector-effect="non-scaling-stroke" />
                                 }
-                            </ul>
-                        </div>
-                    }
-                </div>
+                                @case ('bars') {
+                                    <path class="first" d="M30 18h50v132h-50z" />
+                                    <path class="rest" d="M126 52h50v98h-50zM222 80h50v70h-50zM318 102h50v48h-50z" />
+                                }
+                                @default {
+                                    <path class="first" d="M0 8h372v20H0z" />
+                                    <path class="rest" d="M0 44h296v20H0zM0 80h214v20H0zM0 116h136v20H0z" />
+                                }
+                            }
+                        </svg>
+                    </a>
+                }
             </div>
         }
 
@@ -177,6 +194,15 @@ export class Dashboard {
         if (i.variation === null || i.sens === 'neutre' || Math.abs(i.variation) < 0.02) return '';
         return i.variation > 0 === (i.sens === 'haut') ? 'up' : 'down';
     }
+
+    /** Premiers rapports possibles, un par sujet à tour de rôle, dessinés sans chiffres. */
+    ghosts = computed(() => {
+        const topics = (this.models()?.fiches ?? []).map((f) => ({ topic: f.titre, titles: f.rapports }));
+        const longest = Math.max(0, ...topics.map((t) => t.titles.length));
+        const all = Array.from({ length: longest }, (_, n) => topics.filter((t) => t.titles[n]).map((t) => ({ topic: t.topic, title: t.titles[n] }))).flat();
+        let other = 0;
+        return all.slice(0, 6).map((r) => ({ ...r, shape: /par mois|par semaine/i.test(r.title) ? 'line' : other++ % 2 ? 'rows' : 'bars' }));
+    });
 
     failed = computed(() => (this.sync.history()[0]?.statut === 'echouee' ? this.sync.history()[0] : null));
     updated = computed(() => this.sync.history().find((s) => s.statut === 'reussie' && s.mode !== 'construction')?.fin);
