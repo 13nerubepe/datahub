@@ -60,6 +60,9 @@ export interface Ambiance {
     nav: string;
     series: string[];
     seriesDark: string[];
+    /** Une couleur par sujet du tableau de bord : ventes, dépenses, stock… Assez foncées pour du texte blanc. */
+    topics: string[];
+    topicsDark: string[];
 }
 
 const BRUME_MAUVE = { 0: '#ffffff', 50: '#f9f7f8', 100: '#f1edf0', 200: '#e3dce1', 300: '#cdc3cb', 400: '#a1949e', 500: '#6e616b', 600: '#584d56', 700: '#443a42', 800: '#30282e', 900: '#221c21', 950: '#171216' };
@@ -73,7 +76,9 @@ export const AMBIANCES: Ambiance[] = [
         surface: ARDOISE,
         nav: '#14243a',
         series: ['#24508f', '#c89a3a', '#7f9fc9', '#a4683c', '#a3aebb', '#4d7a74'],
-        seriesDark: ['#6a96d6', '#d9ab4a', '#a9c2e6', '#bd7a49', '#7d8a9b', '#74aaa2']
+        seriesDark: ['#6a96d6', '#d9ab4a', '#a9c2e6', '#bd7a49', '#7d8a9b', '#74aaa2'],
+        topics: ['#534ab7', '#c24e26', '#185fa5', '#007a55'],
+        topicsDark: ['#8f87ea', '#e0744a', '#4a92d8', '#2f9f7c']
     },
     {
         id: 'prune',
@@ -82,7 +87,9 @@ export const AMBIANCES: Ambiance[] = [
         surface: BRUME_MAUVE,
         nav: '#38293a',
         series: ['#70455f', '#d0623f', '#b39a45', '#a98fa3', '#8aa08c', '#d9a08c'],
-        seriesDark: ['#c698b7', '#e8805c', '#cdb55f', '#8f7489', '#9db89f', '#eab8a5']
+        seriesDark: ['#c698b7', '#e8805c', '#cdb55f', '#8f7489', '#9db89f', '#eab8a5'],
+        topics: ['#70455f', '#b5482c', '#7d6620', '#4a6b56'],
+        topicsDark: ['#c698b7', '#e8805c', '#cdb55f', '#9db89f']
     },
     {
         id: 'corail',
@@ -91,7 +98,9 @@ export const AMBIANCES: Ambiance[] = [
         surface: BRUME_MAUVE,
         nav: '#4a3f48',
         series: ['#c25233', '#7d6577', '#b39a45', '#e0a48f', '#8aa08c', '#4f4149'],
-        seriesDark: ['#ec9176', '#b79bb0', '#cdb55f', '#a8674f', '#9db89f', '#d6c6d0']
+        seriesDark: ['#ec9176', '#b79bb0', '#cdb55f', '#a8674f', '#9db89f', '#d6c6d0'],
+        topics: ['#b5482c', '#6b5567', '#7d6620', '#4a6b56'],
+        topicsDark: ['#ec9176', '#b79bb0', '#cdb55f', '#9db89f']
     },
     {
         id: 'sauge',
@@ -100,7 +109,9 @@ export const AMBIANCES: Ambiance[] = [
         surface: IVOIRE,
         nav: '#2f3a2a',
         series: ['#54673f', '#d0623f', '#b39a45', '#9fb08c', '#7d6577', '#dcb9a4'],
-        seriesDark: ['#a5b88a', '#e8805c', '#cdb55f', '#6f8259', '#b79bb0', '#e6c9b8']
+        seriesDark: ['#a5b88a', '#e8805c', '#cdb55f', '#6f8259', '#b79bb0', '#e6c9b8'],
+        topics: ['#54673f', '#b5482c', '#7d6620', '#6b5567'],
+        topicsDark: ['#a5b88a', '#e8805c', '#cdb55f', '#b79bb0']
     }
 ];
 
@@ -135,4 +146,12 @@ export const startPreset = () => definePreset(DataHubPreset, { semantic: { prima
 export function chartColors(dark: boolean) {
     const { series, seriesDark, surface } = ambiance();
     return dark ? { series: seriesDark, text: surface[400], grid: surface[700] } : { series, text: surface[500], grid: surface[200] };
+}
+
+export const topicColors = (dark: boolean) => (dark ? ambiance().topicsDark : ambiance().topics);
+
+/** Couleur d'un sujet du tableau de bord. Au-delà de quatre sujets, les titres des graphiques font la différence. */
+export function topicColor(topic: number, dark: boolean): string {
+    const colors = topicColors(dark);
+    return colors[topic % colors.length];
 }

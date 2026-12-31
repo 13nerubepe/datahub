@@ -5,7 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
-from datetime import UTC
+from datetime import date, UTC
 from typing import Literal
 from urllib.parse import quote
 
@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, questions, retrait, securite
+from . import bord, comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, questions, retrait, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -175,7 +175,7 @@ class NouveauRole(BaseModel):
 
 
 # À augmenter ici et dans session.service.ts quand l'interface a besoin d'un serveur plus récent.
-VERSION = 4
+VERSION = 5
 
 
 def _session(u: Utilisateur | None) -> dict:
@@ -751,6 +751,15 @@ def supprimer_modele(nom: str):
 def rapports():
     with lecture() as dwh:
         return metiers.lister_rapports(dwh)
+
+
+@app.get("/api/rapports/tableau")
+def tableau_de_bord(
+    du: date | None = None, au: date | None = None, filtres: str = Query("{}", max_length=8000), fiche: str | None = None, par: str | None = None,
+):
+    """Toute la page d'un coup, avec les mêmes filtres partout. filtres : {"ville": ["Douala"]} en JSON."""
+    with lecture() as dwh:
+        return bord.tableau(bord.lire_filtres(du, au, filtres), fiche, par, dwh)
 
 
 class Forme(BaseModel):

@@ -11,6 +11,7 @@
     .p-toast,
     .p-menu,
     .no-print,
+    .filters,
     app-chart-view p-select {
         display: none !important;
     }
@@ -32,6 +33,14 @@
 
     .layout-main {
         padding-bottom: 0;
+    }
+
+    .board {
+        display: block !important;
+    }
+
+    .detail {
+        max-height: none;
     }
 
     .report-grid {

@@ -85,7 +85,7 @@ import { LayoutService } from '@/app/layout/service/layout.service';
         } @else {
             <!-- Chart.js ne change pas de type : un nouveau graphique est créé à chaque forme. -->
             @for (d of [drawn()]; track shape()) {
-                <p-chart [type]="d.type" [data]="d.data" [options]="$any(d.options)" [height]="height()" [ariaLabel]="label()" />
+                <p-chart [type]="d.type" [data]="d.data" [options]="$any(d.options)" [height]="height()" [ariaLabel]="label()" (onDataSelect)="picked.emit($event.element.index)" />
             }
         }
     `,
@@ -98,6 +98,10 @@ export class ChartView {
     measure = input<string | null>(null);
     label = input('Graphique');
     height = input('17rem');
+    /** Couleur principale du graphique, à la place de celle de l'application. */
+    color = input<string>();
+    /** Rang de la barre ou de la part sur laquelle on clique. */
+    picked = output<number>();
     /** Forme enregistrée pour toute la structure. */
     saved = input<string | null | undefined>(null);
     /** Nouvelle forme choisie, ou null si c'est celle qui est conseillée. */
@@ -112,7 +116,7 @@ export class ChartView {
     outdated = computed(() => !!this.saved() && this.wanted() === this.saved() && this.shape() !== this.saved() && SHAPES.some((s) => s.id === this.saved()));
     measureName = computed(() => (this.measure() ?? 'lignes').replaceAll('_', ' '));
     labels = computed(() => labelsOf(this.data()));
-    drawn = computed(() => drawing(this.data(), this.shape(), this.measureName(), this.layout.isDarkTheme()));
+    drawn = computed(() => drawing(this.data(), this.shape(), this.measureName(), this.layout.isDarkTheme(), this.color()));
 
     constructor() {
         effect(() => this.displayed.emit(this.shape()));

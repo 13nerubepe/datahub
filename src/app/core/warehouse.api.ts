@@ -198,6 +198,32 @@ export interface Report {
     forme: string | null;
 }
 
+/** Période et valeurs choisies, appliquées à tout le tableau de bord. */
+export interface BoardFilters {
+    du: string;
+    au: string;
+    valeurs: Record<string, string[]>;
+}
+
+export interface Board {
+    filtres: { champ: string; libelle: string; valeurs: string[] }[];
+    dates: { min: string; max: string } | null;
+    cartes: { cle: string; sujet: number; fiche: string; libelle: string; valeur: number | null; variation: number | null; points: { mois: string; valeur: number }[]; sans_effet: string[] }[];
+    /** champ : colonne filtrable montrée par le graphique. sans_effet : filtres que ce sujet ne connaît pas. */
+    rapports: { nom: string; titre: string; fiche: string; sujet: number; champ: string | null; mesure: string; forme: string | null; total: boolean; par_jour: boolean; sans_effet: string[]; graphique: ChartData }[];
+    detail: {
+        fiche: string;
+        par: string;
+        sujet: number;
+        titre: string;
+        choix: { fiche: string; par: string; libelle: string }[];
+        colonnes: string[];
+        lignes: { nom: string; valeurs: (number | null)[] }[];
+        groupes: number;
+        sans_effet: string[];
+    } | null;
+}
+
 export interface ModelOrigin {
     table: string;
     champs: Record<string, { colonne: string | null; constante: string | null }>;
@@ -348,6 +374,9 @@ export class WarehouseApi {
     setGoal = (cle: string, valeur: number | null) => this.http.put(`/api/decisions/objectifs/${cle}`, { valeur }, this.options);
     saveDecision = (d: DecisionInput, id?: string) => (id ? this.http.put(`/api/decisions/${id}`, d, this.options) : this.http.post('/api/decisions', d, this.options));
     deleteDecision = (id: string) => this.http.delete(`/api/decisions/${id}`, this.options);
+
+    board = (f: BoardFilters, detail?: { fiche: string; par: string }) =>
+        this.http.get<Board>('/api/rapports/tableau', { params: { ...(f.du ? { du: f.du } : {}), ...(f.au ? { au: f.au } : {}), filtres: JSON.stringify(f.valeurs), ...(detail ?? {}) } });
 
     exportReports = (format: 'pptx' | 'xlsx', formes: string, couleurs: string) => this.http.get('/api/rapports/export', { params: { format, formes, couleurs }, responseType: 'blob' });
     externalLinks = () => this.http.get<ExternalLink[]>('/api/administration/liens');

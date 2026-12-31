@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -6,20 +6,19 @@ import { MenuItem, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MenuModule } from 'primeng/menu';
 import { MessageModule } from 'primeng/message';
-import { trendLine } from '@/app/core/trend';
-import { CountUp } from '@/app/core/count-up';
 import { SessionService } from '@/app/core/session.service';
 import { SyncService } from '@/app/core/sync.service';
-import { apiError, blobError, Indicator, Models, Report, saveBlob, Steering, WarehouseApi } from '@/app/core/warehouse.api';
-import { ambiance } from '@/app/layout/theme';
+import { apiError, blobError, Models, Report, saveBlob, Steering, WarehouseApi } from '@/app/core/warehouse.api';
+import { LayoutService } from '@/app/layout/service/layout.service';
+import { ambiance, topicColor } from '@/app/layout/theme';
 import { StructureBadge } from '@/app/layout/component/structure-badge';
 import { RecentImports } from './recent-imports';
 import { ScheduleButton } from './schedule-button';
-import { ReportCard } from './report-card';
+import { BoardView } from './board';
 
 /** Page de la structure : son identité et les rapports de son métier. */
 @Component({
-    imports: [CountUp, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ReportCard, ScheduleButton, StructureBadge, DatePipe, DecimalPipe],
+    imports: [BoardView, RouterLink, ButtonModule, MenuModule, MessageModule, RecentImports, ScheduleButton, StructureBadge, DatePipe],
     template: `
         <div class="page-head">
             <div class="flex items-center gap-4 min-w-0">
@@ -52,53 +51,7 @@ import { ReportCard } from './report-card';
             @if (service.canEdit() && failed(); as f) {
                 <p-message severity="warn" styleClass="mb-5">La dernière mise à jour a échoué, donc les rapports montrent les données précédentes. {{ f.message }}</p-message>
             }
-            @if (brief(); as b) {
-                <section class="cockpit" aria-label="L'essentiel du mois">
-                    <div class="lead">
-                        <p>{{ b.lead.fiche }}, {{ b.lead.libelle }} en {{ b.lead.mois }}</p>
-                        <p class="huge" [countUp]="b.lead.valeur"></p>
-                        <p [class]="tone(b.lead)">{{ change(b.lead) }}</p>
-                        @if (b.trend; as t) {
-                            <div class="trend">
-                                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                                    <path class="wash" [attr.d]="t.line + 'V100H0Z'" />
-                                    <path class="curve" [attr.d]="t.line" vector-effect="non-scaling-stroke" />
-                                </svg>
-                                <ul>
-                                    @for (m of t.months; track m.mois; let n = $index) {
-                                        <li [style.left.%]="(n * 100) / (t.months.length - 1)" [title]="(m.mois | date: 'MMMM y') + ' : ' + (m.valeur | number: '1.0-0')">
-                                            <span [style.top.%]="m.top"></span><small>{{ m.mois | date: 'MMM' }}</small>
-                                        </li>
-                                    }
-                                </ul>
-                            </div>
-                        }
-                    </div>
-                    <div class="side">
-                        @for (i of b.others; track i.cle) {
-                            <div class="other">
-                                <p>{{ i.fiche }}, {{ i.libelle }}</p>
-                                <p class="big" [countUp]="i.valeur"></p>
-                                <p class="text-sm" [class]="tone(i)">{{ change(i) }}</p>
-                            </div>
-                        }
-                        <div class="todo">
-                            <p>{{ b.points.length ? 'À traiter' : 'Rien à traiter pour le moment' }}</p>
-                            <ul>
-                                @for (p of b.points.slice(0, b.others.length > 1 ? 2 : 3); track p.cle) {
-                                    <li [class]="p.gravite"><i class="pi" [class]="p.gravite === 'info' ? 'pi-info-circle' : 'pi-exclamation-circle'" aria-hidden="true"></i>{{ p.titre }}</li>
-                                }
-                            </ul>
-                            <a routerLink="/decisions">{{ b.points.length > 1 ? 'Voir les ' + b.points.length + ' points' : 'Ouvrir le tableau de décision' }}</a>
-                        </div>
-                    </div>
-                </section>
-            }
-            <div class="report-grid">
-                @for (r of reports(); track r.nom + version()) {
-                    <app-report-card [report]="r" (displayed)="shapes.set(r.nom, $event)" />
-                }
-            </div>
+            <app-board [version]="version()" [todo]="todo()" [urgent]="urgent()" (displayed)="shapes.set($event[0], $event[1])" (filtered)="filtered.set($event)" />
         } @else if (!service.canEdit()) {
             <div class="card"><p>Aucun rapport n'est encore prêt. Le responsable de votre structure doit d'abord ajouter les données.</p></div>
         } @else if (models(); as m) {
@@ -137,7 +90,7 @@ import { ReportCard } from './report-card';
             <h2 class="text-xl font-semibold mt-8 mb-4">Ce que vous verrez ici</h2>
             <div class="report-grid">
                 @for (r of ghosts(); track r.title) {
-                    <a class="card mb-0! ghost" [routerLink]="m.tables.length ? '/rapports' : '/sources/fichiers'">
+                    <a class="card mb-0! ghost" [style.--topic]="color(r.topicIndex)" [routerLink]="m.tables.length ? '/rapports' : '/sources/fichiers'">
                         <h3 class="font-semibold text-lg">{{ r.title }}</h3>
                         <p class="text-muted-color">{{ r.topic }}</p>
                         <svg viewBox="0 0 400 150" preserveAspectRatio="none" aria-hidden="true">
@@ -175,31 +128,17 @@ export class Dashboard {
     error = signal('');
     version = signal(0);
     private steering = signal<Steering | null>(null);
-    /** Le premier chiffre de chaque sujet : un en grand, deux à côté, puis ce qu'il faut traiter. */
-    brief = computed(() => {
-        const s = this.steering();
-        if (!s?.indicateurs.length) return null;
-        const [lead, ...others] = s.indicateurs.filter((i, n) => s.indicateurs.findIndex((x) => x.fiche === i.fiche) === n);
-        return { lead, trend: trendLine(lead), others: others.slice(0, 2), points: s.points };
-    });
-
-    change(i: Indicator): string {
-        if (i.variation === null) return 'Pas de mois précédent à comparer';
-        const percent = Math.abs(Math.round(i.variation * 100));
-        return percent ? `${i.variation > 0 ? '+' : '−'}${percent} % par rapport à ${i.mois_precedent}` : `Stable par rapport à ${i.mois_precedent}`;
-    }
-
-    /** Une couleur seulement si la variation est franche et qu'on sait si elle est bonne. */
-    tone(i: Indicator): string {
-        if (i.variation === null || i.sens === 'neutre' || Math.abs(i.variation) < 0.02) return '';
-        return i.variation > 0 === (i.sens === 'haut') ? 'up' : 'down';
-    }
+    private layout = inject(LayoutService);
+    color = (topic: number) => topicColor(topic, this.layout.isDarkTheme());
+    todo = computed(() => this.steering()?.points.length ?? null);
+    urgent = computed(() => this.steering()?.points.filter((p) => p.gravite === 'urgent').length ?? 0);
+    filtered = signal(false);
 
     /** Premiers rapports possibles, un par sujet à tour de rôle, dessinés sans chiffres. */
     ghosts = computed(() => {
-        const topics = (this.models()?.fiches ?? []).map((f) => ({ topic: f.titre, titles: f.rapports }));
+        const topics = (this.models()?.fiches ?? []).map((f, topicIndex) => ({ topic: f.titre, topicIndex, titles: f.rapports }));
         const longest = Math.max(0, ...topics.map((t) => t.titles.length));
-        const all = Array.from({ length: longest }, (_, n) => topics.filter((t) => t.titles[n]).map((t) => ({ topic: t.topic, title: t.titles[n] }))).flat();
+        const all = Array.from({ length: longest }, (_, n) => topics.filter((t) => t.titles[n]).map((t) => ({ topic: t.topic, topicIndex: t.topicIndex, title: t.titles[n] }))).flat();
         let other = 0;
         return all.slice(0, 6).map((r) => ({ ...r, shape: /par mois|par semaine/i.test(r.title) ? 'line' : other++ % 2 ? 'rows' : 'bars' }));
     });
@@ -228,6 +167,7 @@ export class Dashboard {
         try {
             const file = await firstValueFrom(this.api.exportReports(format, shapes, [...series, nav].map((c) => c.slice(1)).join(',')));
             saveBlob(file, `Rapports ${this.service.structure()?.nom ?? ''}.${format}`);
+            if (this.filtered()) this.messages.add({ severity: 'info', summary: 'Fichier complet', detail: 'Il contient toutes les données, sans vos filtres. Pour garder les filtres, choisissez « Imprimer ou PDF ».', life: 9000 });
         } catch (e) {
             this.messages.add({ severity: 'error', summary: 'Export impossible', detail: await blobError(e), life: 9000 });
         } finally {

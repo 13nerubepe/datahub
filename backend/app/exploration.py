@@ -56,35 +56,39 @@ def graphique(nom: str, axe: str, mesure: str | None, serie: str | None, dwh: Co
         return func.substr(cast(table.c[colonne], Text), 1, 7) if types[colonne] == "date" else table.c[colonne]
 
     valeur = func.coalesce(func.sum(table.c[mesure]), 0) if mesure else func.count()
-    total = float(dwh.scalar(select(valeur).select_from(table)) or 0)
-    x = groupe(axe).label("x")
-    chronologique = types[axe] == "date"
-    requete = select(x, valeur.label("v")).group_by(x)
+    agregat = next((c.agregat for c in recette.colonnes if c.nom == mesure), None)
+    # Additionner des moyennes ou des nombres de clients distincts n'a pas de sens : certaines formes sont alors exclues.
+    additif = agregat in (None, "somme", "nombre")
+    return tracer(table, groupe(axe), table.c[axe] if types[axe] == "date" else None, valeur, groupe(serie) if serie and serie != axe else None, additif, [], dwh)
+
+
+def tracer(table: Table, axe, date_axe, valeur, serie, additif: bool, ou: list, dwh: Connection, par_jour: bool = False) -> dict:
+    """Valeur par groupe de l'axe. date_axe : colonne d'origine si l'axe est un mois ou un jour, sinon None. ou : conditions sur les lignes."""
+    total = float(dwh.scalar(select(valeur).select_from(table).where(*ou)) or 0)
+    x, chronologique = axe.label("x"), date_axe is not None
+    requete = select(x, valeur.label("v")).select_from(table).where(*ou).group_by(x)
     if chronologique:
         # Les 36 derniers mois au plus.
-        barres = [l.x for l in dwh.execute(requete.where(table.c[axe].is_not(None)).order_by(x.desc()).limit(36))][::-1]
+        barres = [l.x for l in dwh.execute(requete.where(date_axe.is_not(None)).order_by(x.desc()).limit(62 if par_jour else 36))][::-1]
     else:
         barres = [l.x for l in dwh.execute(requete.order_by(valeur.desc()).limit(MAX_BARRES))]
 
-    if not serie or serie == axe:
-        valeurs = {l.x: float(l.v) for l in dwh.execute(requete)}
+    if serie is None:
+        valeurs = {l.x: float(l.v or 0) for l in dwh.execute(requete)}
         series = [{"nom": None, "valeurs": [valeurs.get(b, 0) for b in barres]}]
     else:
-        s = groupe(serie).label("s")
-        noms = [l.s for l in dwh.execute(select(s, valeur).group_by(s).order_by(valeur.desc()))]
+        s = serie.label("s")
+        noms = [l.s for l in dwh.execute(select(s, valeur).select_from(table).where(*ou).group_by(s).order_by(valeur.desc()))]
         principaux = noms if len(noms) <= MAX_SERIES else noms[: MAX_SERIES - 1]
         sommes: dict = {}
-        for l in dwh.execute(select(x, s, valeur.label("v")).group_by(x, s)):
+        for l in dwh.execute(select(x, s, valeur.label("v")).select_from(table).where(*ou).group_by(x, s)):
             cle = (l.x, l.s if l.s in principaux else "Autres")
-            sommes[cle] = sommes.get(cle, 0) + float(l.v)
+            sommes[cle] = sommes.get(cle, 0) + float(l.v or 0)
         affichees = principaux if len(noms) <= MAX_SERIES else [*principaux, "Autres"]
         series = [{"nom": "(vide)" if n is None else str(_simple(n)), "valeurs": [sommes.get((b, n), 0) for b in barres]} for n in affichees]
-    agregat = next((c.agregat for c in recette.colonnes if c.nom == mesure), None)
-    groupes = dwh.scalar(select(func.count()).select_from(select(x).group_by(x).subquery()))
+    groupes = dwh.scalar(select(func.count()).select_from(select(x).select_from(table).where(*ou).group_by(x).subquery()))
     return {
-        "total": total, "par_mois": chronologique,
-        # Additionner des moyennes ou des nombres de clients distincts n'a pas de sens : certaines formes sont alors exclues.
-        "additif": agregat in (None, "somme", "nombre"), "complet": len(barres) == groupes,
+        "total": total, "par_mois": chronologique and not par_jour, "additif": additif, "complet": len(barres) == groupes, **({"ordonne": True} if par_jour else {}),
         "libelles": ["(vide)" if b is None else str(_simple(b)) for b in barres], "series": series,
     }
 

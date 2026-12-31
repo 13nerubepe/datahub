@@ -12,7 +12,7 @@ export const ROLES: { value: Role; label: string; help: string }[] = [
 ];
 
 /** À augmenter ici et dans api.py quand l'interface a besoin d'un serveur plus récent. */
-const SERVER_VERSION = 4;
+const SERVER_VERSION = 5;
 
 export interface Session {
     version?: number;

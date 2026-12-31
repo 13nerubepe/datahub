@@ -1,5 +1,5 @@
 import { ChartData } from './warehouse.api';
-import { ambiance, chartColors } from '@/app/layout/theme';
+import { ambiance, chartColors, topicColors } from '@/app/layout/theme';
 
 export type Shape = 'barres' | 'barres_horizontales' | 'courbe' | 'aires' | 'secteurs' | 'barres_empilees' | 'barres_groupees' | 'radar' | 'chiffre' | 'tableau';
 
@@ -92,17 +92,21 @@ export function pickShape(choices: ShapeChoice[], wanted?: string | null): Shape
     return (choices.find((s) => s.id === wanted && !s.refusal) ?? choices.find((s) => s.advised)!).id;
 }
 
+const day = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' });
 const month = new Intl.DateTimeFormat('fr', { month: 'short', year: '2-digit' });
 
 export function labelsOf(c: ChartData): string[] {
+    if (c.ordonne && c.libelles.every((l) => /^\d{4}-\d{2}-\d{2}$/.test(l))) return c.libelles.map((l) => day.format(new Date(`${l}T00:00`)));
     return c.libelles.map((l) => (c.par_mois && /^\d{4}-\d{2}$/.test(l) ? month.format(new Date(`${l}-01T00:00`)) : l));
 }
 
 const short = (l: string) => (l.length > 24 ? `${l.slice(0, 23)}…` : l);
 
 /** Type, données et options pour Chart.js, aux couleurs de l'application. */
-export function drawing(c: ChartData, shape: Shape, measure: string | null, dark: boolean) {
-    const { series: colors, text, grid } = chartColors(dark);
+export function drawing(c: ChartData, shape: Shape, measure: string | null, dark: boolean, lead?: string) {
+    const { series, text, grid } = chartColors(dark);
+    // Avec une couleur imposée, elle passe devant et la palette complète le reste.
+    const colors = lead ? [...new Set([lead, ...topicColors(dark), ...series])] : series;
     const horizontal = shape === 'barres_horizontales';
     const line = shape === 'courbe' || shape === 'aires';
     const stacked = shape === 'barres_empilees' || shape === 'aires';
