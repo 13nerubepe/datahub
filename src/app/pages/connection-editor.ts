@@ -2,13 +2,14 @@ import { Component, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
+import { SourceRemoval } from '@/app/core/source-removal.service';
 import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '@/app/core/warehouse.api';
 
 @Component({
@@ -117,7 +118,7 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
                     <p-button type="submit" label="Enregistrer la source" icon="pi pi-check" [loading]="saving()" [disabled]="testing()" />
                     <p-button type="button" label="Tester la connexion" severity="secondary" [outlined]="true" [loading]="testing()" [disabled]="saving()" (onClick)="test()" />
                     @if (nom()) {
-                        <p-button type="button" label="Retirer la source" severity="danger" [text]="true" (onClick)="remove()" />
+                        <p-button type="button" label="Supprimer la source" severity="danger" [text]="true" (onClick)="remove()" />
                     }
                 </div>
                 @if (hasSecret(c)) {
@@ -131,7 +132,7 @@ export class ConnectionEditor implements OnInit {
     private api = inject(WarehouseApi);
     private router = inject(Router);
     private messages = inject(MessageService);
-    private confirm = inject(ConfirmationService);
+    private removal = inject(SourceRemoval);
 
     /** Nom interne lu dans l'adresse, absent pour une nouvelle source. */
     nom = input<string>();
@@ -214,22 +215,5 @@ export class ConnectionEditor implements OnInit {
         }
     }
 
-    remove() {
-        this.confirm.confirm({
-            header: 'Retirer cette source ?',
-            message: `Les coordonnées de « ${this.label} » et les copies de ses tables seront effacées de DataHub. La source elle-même n'est pas touchée.`,
-            acceptLabel: 'Retirer',
-            rejectLabel: 'Annuler',
-            acceptButtonProps: { severity: 'danger' },
-            rejectButtonProps: { severity: 'secondary', outlined: true },
-            accept: async () => {
-                try {
-                    await firstValueFrom(this.api.deleteConnection(this.nom()!));
-                    await this.router.navigate(['/sources']);
-                } catch (e) {
-                    this.error.set(apiError(e));
-                }
-            }
-        });
-    }
+    remove = () => this.removal.remove(this.nom()!, this.label, () => this.router.navigate(['/sources']));
 }

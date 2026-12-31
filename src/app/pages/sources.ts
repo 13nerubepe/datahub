@@ -11,6 +11,7 @@ import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ScheduleCard } from './schedule-card';
+import { SourceRemoval } from '@/app/core/source-removal.service';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, Protection, Source, SourceTable, Sync, TableChoice, WarehouseApi } from '@/app/core/warehouse.api';
 
@@ -59,15 +60,32 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
             <div class="card"><p>Aucune source pour le moment. Envoyez un fichier Excel ou CSV, ou ajoutez la base de données de votre logiciel.</p></div>
         }
 
+        @if (drafts().length > 1) {
+            <div class="flex justify-end mb-3">
+                <button type="button" class="text-primary hover:underline cursor-pointer" (click)="toggleAll()">{{ allOpen() ? 'Tout réduire' : 'Tout ouvrir' }}</button>
+            </div>
+        }
+
         @for (d of drafts(); track d.source.nom) {
             <div class="card" [id]="d.source.nom">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h2 class="text-xl font-semibold m-0">{{ d.source.libelle }}</h2>
-                    @if (d.source.modifiable) {
-                        <a pButton severity="secondary" [text]="true" size="small" [routerLink]="['/sources/modifier', d.source.nom]">Modifier la connexion</a>
-                    } @else if (d.source.type === 'envoi') {
-                        <a pButton severity="secondary" [text]="true" size="small" routerLink="/sources/fichiers">Gérer les fichiers</a>
-                    }
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 class="text-xl font-semibold m-0 grow min-w-0">
+                        <button type="button" class="source-toggle" [attr.aria-expanded]="isOpen(d)" [attr.aria-controls]="'tables-' + d.source.nom" (click)="toggle(d)">
+                            <i class="pi pi-chevron-right" aria-hidden="true"></i>
+                            <span class="min-w-0 break-words">{{ d.source.libelle }}</span>
+                            <span class="text-base font-normal text-muted-color">{{ overview(d) }}</span>
+                        </button>
+                    </h2>
+                    <div class="flex flex-wrap">
+                        @if (d.source.type === 'envoi') {
+                            <a pButton severity="secondary" [text]="true" size="small" routerLink="/sources/fichiers">Gérer les fichiers</a>
+                        } @else {
+                            @if (d.source.modifiable) {
+                                <a pButton severity="secondary" [text]="true" size="small" [routerLink]="['/sources/modifier', d.source.nom]">Modifier la connexion</a>
+                            }
+                            <p-button label="Supprimer" icon="pi pi-trash" severity="danger" [text]="true" size="small" [ariaLabel]="'Supprimer ' + d.source.libelle" [disabled]="sync.running()" (onClick)="remove(d.source)" />
+                        }
+                    </div>
                 </div>
                 @for (note of d.source.remarques; track note) {
                     <p-message severity="warn" styleClass="mb-2">{{ note }}</p-message>
@@ -75,43 +93,45 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
                 @if (d.source.erreur) {
                     <p-message severity="error">{{ d.source.erreur }}</p-message>
                 }
-                @for (t of d.tables; track t.table.nom) {
-                    <div class="border-b border-surface last:border-0 py-3">
-                        <div class="flex items-center gap-3">
-                            <p-checkbox [binary]="true" [inputId]="d.source.nom + t.table.nom" [(ngModel)]="t.chosen" (onChange)="t.open = t.chosen" />
-                            <label [for]="d.source.nom + t.table.nom" class="font-medium grow cursor-pointer break-all">{{ t.table.nom }}</label>
-                            <span class="text-sm text-muted-color whitespace-nowrap">{{ summary(t) }}</span>
-                            <p-button [icon]="t.open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" severity="secondary" [text]="true" [ariaLabel]="'Colonnes de ' + t.table.nom" (onClick)="t.open = !t.open" />
-                        </div>
-                        @if (t.open) {
-                            <div class="md:pl-9 pt-3">
-                                <div class="grid grid-cols-1 xl:grid-cols-2 gap-x-8">
-                                    @for (c of t.table.colonnes; track c.nom) {
-                                        <div class="flex items-center gap-3 py-1">
-                                            <span class="grow min-w-0 break-all"
-                                                >{{ c.nom }} <span class="text-sm text-muted-color">{{ c.type }}{{ c.cle ? ', clé' : '' }}</span></span
-                                            >
-                                            <p-select [options]="protections" optionLabel="label" optionValue="value" [(ngModel)]="t.modes[c.nom]" [disabled]="!t.chosen" size="small" styleClass="w-44" [ariaLabel]="'Traitement de ' + c.nom" />
+                <div [id]="'tables-' + d.source.nom" [hidden]="!isOpen(d)" class="pt-3">
+                    @for (t of d.tables; track t.table.nom) {
+                        <div class="border-b border-surface last:border-0 py-3">
+                            <div class="flex items-center gap-3">
+                                <p-checkbox [binary]="true" [inputId]="d.source.nom + t.table.nom" [(ngModel)]="t.chosen" (onChange)="t.open = t.chosen" />
+                                <label [for]="d.source.nom + t.table.nom" class="font-medium grow cursor-pointer break-all">{{ t.table.nom }}</label>
+                                <span class="text-sm text-muted-color whitespace-nowrap">{{ summary(t) }}</span>
+                                <p-button [icon]="t.open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" severity="secondary" [text]="true" [ariaLabel]="'Colonnes de ' + t.table.nom" (onClick)="t.open = !t.open" />
+                            </div>
+                            @if (t.open) {
+                                <div class="md:pl-9 pt-3">
+                                    <div class="grid grid-cols-1 xl:grid-cols-2 gap-x-8">
+                                        @for (c of t.table.colonnes; track c.nom) {
+                                            <div class="flex items-center gap-3 py-1">
+                                                <span class="grow min-w-0 break-all"
+                                                    >{{ c.nom }} <span class="text-sm text-muted-color">{{ c.type }}{{ c.cle ? ', clé' : '' }}</span></span
+                                                >
+                                                <p-select [options]="protections" optionLabel="label" optionValue="value" [(ngModel)]="t.modes[c.nom]" [disabled]="!t.chosen" size="small" styleClass="w-44" [ariaLabel]="'Traitement de ' + c.nom" />
+                                            </div>
+                                        }
+                                    </div>
+                                    @if (t.chosen && cursors(t).length > 1) {
+                                        <div class="flex flex-wrap items-center gap-3 mt-4">
+                                            <span>Mise à jour</span>
+                                            <p-select [options]="cursors(t)" optionLabel="label" optionValue="value" [(ngModel)]="t.cursor" size="small" ariaLabel="Mise à jour" />
                                         </div>
+                                        @if (t.cursor) {
+                                            <p class="text-sm text-muted-color mt-2 mb-0">Cette colonne doit augmenter à chaque ajout ou modification. Un simple identifiant ne repère que les ajouts.</p>
+                                        }
                                     }
                                 </div>
-                                @if (t.chosen && cursors(t).length > 1) {
-                                    <div class="flex flex-wrap items-center gap-3 mt-4">
-                                        <span>Mise à jour</span>
-                                        <p-select [options]="cursors(t)" optionLabel="label" optionValue="value" [(ngModel)]="t.cursor" size="small" ariaLabel="Mise à jour" />
-                                    </div>
-                                    @if (t.cursor) {
-                                        <p class="text-sm text-muted-color mt-2 mb-0">Cette colonne doit augmenter à chaque ajout ou modification. Un simple identifiant ne repère que les ajouts.</p>
-                                    }
-                                }
-                            </div>
+                            }
+                        </div>
+                    } @empty {
+                        @if (!d.source.erreur) {
+                            <p class="text-muted-color m-0">Cette source ne contient aucune table.</p>
                         }
-                    </div>
-                } @empty {
-                    @if (!d.source.erreur) {
-                        <p class="text-muted-color m-0">Cette source ne contient aucune table.</p>
                     }
-                }
+                </div>
             </div>
         }
 
@@ -119,6 +139,9 @@ const MODES = { complet: 'Copie complète', nouveautes: 'Nouveautés', construct
             <p class="text-muted-color mb-6">
                 La liste des tables est relue toutes les 5 minutes.
                 <button type="button" class="text-primary hover:underline cursor-pointer" (click)="load(true)">Actualiser maintenant</button>
+                @if (hidden().length) {
+                    <span class="block mt-1">Supprimées de cette liste : {{ hidden().join(', ') }}. <button type="button" class="text-primary hover:underline cursor-pointer" (click)="restore()">Les remettre</button></span>
+                }
             </p>
             <app-schedule-card />
             <div class="card">
@@ -168,6 +191,7 @@ export class Sources {
     private api = inject(WarehouseApi);
     private messages = inject(MessageService);
     private route = inject(ActivatedRoute);
+    private removal = inject(SourceRemoval);
     sync = inject(SyncService);
 
     protections = [
@@ -179,6 +203,9 @@ export class Sources {
     drafts = signal<SourceDraft[]>([]);
     loaded = signal(false);
     saving = signal(false);
+    private opened = signal<Record<string, boolean>>({});
+    /** Sources fournies avec DataHub que la structure a supprimées. */
+    hidden = signal<string[]>([]);
     error = signal('');
 
     constructor() {
@@ -199,13 +226,43 @@ export class Sources {
                     )
                 }))
             );
+            this.hidden.set(await firstValueFrom(this.api.hiddenSources()));
             await this.sync.refresh();
             this.loaded.set(true);
             // Après l'ajout d'une source, on se place directement sur elle.
             const target = this.route.snapshot.fragment;
+            if (target && !refresh && sources.some((s) => s.nom === target)) this.opened.update((o) => ({ ...o, [target]: true }));
             if (target && !refresh) setTimeout(() => document.getElementById(target)?.scrollIntoView({ block: 'center' }));
         } catch (e) {
             this.error.set(apiError(e));
+        }
+    }
+
+    /** Une source seule est ouverte d'office ; à plusieurs, chacune tient sur une ligne. */
+    isOpen = (d: SourceDraft) => this.opened()[d.source.nom] ?? this.drafts().length === 1;
+    allOpen = () => this.drafts().every(this.isOpen);
+    toggle = (d: SourceDraft) => this.opened.update((o) => ({ ...o, [d.source.nom]: !this.isOpen(d) }));
+
+    toggleAll() {
+        const open = !this.allOpen();
+        this.opened.set(Object.fromEntries(this.drafts().map((d) => [d.source.nom, open])));
+    }
+
+    overview(d: SourceDraft): string {
+        const total = d.tables.length;
+        if (d.source.erreur || !total) return '';
+        const chosen = d.tables.filter((t) => t.chosen).length;
+        return chosen ? `${chosen} sur ${total} ${total > 1 ? 'tables' : 'table'} à copier` : `${total} ${total > 1 ? 'tables' : 'table'}, rien à copier`;
+    }
+
+    remove = (source: Source) => this.removal.remove(source.nom, source.libelle, () => this.load(true));
+
+    async restore() {
+        try {
+            await firstValueFrom(this.api.restoreSources());
+            await this.load(true);
+        } catch (e) {
+            this.messages.add({ severity: 'error', summary: 'Sources non remises', detail: apiError(e), life: 9000 });
         }
     }
 

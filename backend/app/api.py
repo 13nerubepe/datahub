@@ -18,12 +18,12 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, securite
+from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, retrait, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
 from .connexions import (
-    CONNECTEURS, Saisie, en_source, enregistrer_connexion, essayer, lire_connexions, preparer, secrets_de, structure, supprimer_connexion, toutes_sources,
+    CONNECTEURS, Saisie, en_source, enregistrer_connexion, essayer, lire_connexions, preparer, secrets_de, structure, toutes_sources,
 )
 from .exemple import RECETTES, SELECTION
 from .extraction import nom_brut, supprimer_copies_inutiles
@@ -58,6 +58,8 @@ ACTIONS = {
     ("PUT", "/api/sources/{nom}/selection"): "a choisi les tables à copier dans la source {nom}",
     ("POST", "/api/connexions"): "a ajouté une source",
     ("PUT", "/api/connexions/{nom}"): "a modifié la source {nom}",
+    ("DELETE", "/api/sources/{nom}"): "a retiré la source {nom}",
+    ("DELETE", "/api/sources-retirees"): "a remis les sources d'exemple",
     ("DELETE", "/api/connexions/{nom}"): "a retiré la source {nom}",
     ("PUT", "/api/fichiers"): "a envoyé le fichier {nom}",
     ("DELETE", "/api/fichiers"): "a retiré le fichier {nom}",
@@ -173,7 +175,7 @@ class NouveauRole(BaseModel):
 
 
 # À augmenter ici et dans session.service.ts quand l'interface a besoin d'un serveur plus récent.
-VERSION = 2
+VERSION = 3
 
 
 def _session(u: Utilisateur | None) -> dict:
@@ -449,15 +451,31 @@ def modifier_connexion(nom: str, saisie: Saisie):
     return {"nom": nom}
 
 
+@app.get("/api/sources/{nom}/dependances")
+def voir_dependances(nom: str, fichier: str | None = None):
+    """Tables qui disparaîtraient avec cette source, ou avec ce fichier envoyé."""
+    with lecture() as dwh:
+        return [{"nom": r.nom, "niveau": r.niveau} for r in retrait.dependances(nom, fichier, dwh)]
+
+
+@app.delete("/api/sources/{nom}", status_code=204)
 @app.delete("/api/connexions/{nom}", status_code=204)
-def retirer_connexion(nom: str):
+def retirer_source(nom: str, avec_tables: bool = False):
     """Oublie une source, son mot de passe et les copies de ses tables. La source elle-même n'est pas touchée."""
     with ecriture() as dwh:
-        supprimer_connexion(nom, dwh)
-        enregistrer_selection(nom, [], dwh)
-        choix = lire_selection(dwh)
-        verifier_toutes(lire_recettes(dwh), choix)
-        supprimer_copies_inutiles({nom_brut(s, t) for s, tables in choix.items() for t in tables}, dwh)
+        retrait.retirer(nom, None, avec_tables, dwh)
+
+
+@app.get("/api/sources-retirees")
+def sources_retirees():
+    with lecture() as dwh:
+        return retrait.retirees(dwh)
+
+
+@app.delete("/api/sources-retirees", status_code=204)
+def remettre_sources():
+    with ecriture() as dwh:
+        retrait.remettre(dwh)
 
 
 class Blocage(BaseModel):
@@ -655,15 +673,9 @@ def _recevoir(nom: str, contenu: bytes) -> dict:
 
 
 @app.delete("/api/fichiers", status_code=204)
-def retirer_fichier(nom: str):
+def retirer_fichier(nom: str, avec_tables: bool = False):
     with ecriture() as dwh:
-        if not dwh.execute(delete(fichier).where(fichier.c.nom == nom)).rowcount:
-            raise HTTPException(404, "Ce fichier n'existe pas.")
-        reste = [t for n, t in lire_selection(dwh).get("fichiers", {}).items() if n != nom and not n.startswith(f"{nom} : ")]
-        enregistrer_selection("fichiers", reste, dwh)
-        choix = lire_selection(dwh)
-        verifier_toutes(lire_recettes(dwh), choix)
-        supprimer_copies_inutiles({nom_brut(s, t) for s, tables in choix.items() for t in tables}, dwh)
+        retrait.retirer("fichiers", nom, avec_tables, dwh)
 
 
 # --- Rapports préparés selon le métier --------------------------------------------------------------
@@ -848,6 +860,7 @@ def charger_exemple():
     with ecriture() as dwh:
         if lire_selection(dwh) or lire_recettes(dwh):
             raise ConfigError("L'exemple ne peut être chargé que dans un entrepôt vide.")
+        retrait.remettre(dwh)
         for nom, tables in SELECTION.items():
             enregistrer_selection(nom, tables, dwh)
         for recette in RECETTES:

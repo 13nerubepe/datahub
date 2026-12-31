@@ -2,10 +2,10 @@ import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { FileSizePipe } from '@/app/core/file-size.pipe';
+import { SourceRemoval } from '@/app/core/source-removal.service';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, SentFile, WarehouseApi } from '@/app/core/warehouse.api';
 
@@ -56,7 +56,7 @@ import { apiError, SentFile, WarehouseApi } from '@/app/core/warehouse.api';
                                 ><span>envoyé le {{ f.ajoute_le | date: "d MMMM y 'à' HH:mm" }}</span></span
                             >
                         </span>
-                        <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Retirer ' + f.nom" (onClick)="remove(f)" />
+                        <p-button icon="pi pi-trash" severity="danger" [text]="true" [ariaLabel]="'Supprimer ' + f.nom" (onClick)="remove(f)" />
                     </div>
                 }
             </div>
@@ -65,8 +65,7 @@ import { apiError, SentFile, WarehouseApi } from '@/app/core/warehouse.api';
 })
 export class Files {
     private api = inject(WarehouseApi);
-    private confirm = inject(ConfirmationService);
-    private messages = inject(MessageService);
+    private removal = inject(SourceRemoval);
     private sync = inject(SyncService);
 
     files = signal<SentFile[]>([]);
@@ -113,22 +112,5 @@ export class Files {
         this.busy.set('');
     }
 
-    remove(file: SentFile) {
-        this.confirm.confirm({
-            header: 'Retirer ce fichier ?',
-            message: `« ${file.nom} » et sa copie seront effacés de votre espace. Le fichier sur votre ordinateur n'est pas touché.`,
-            acceptLabel: 'Retirer',
-            rejectLabel: 'Annuler',
-            acceptButtonProps: { severity: 'danger' },
-            rejectButtonProps: { severity: 'secondary', outlined: true },
-            accept: async () => {
-                try {
-                    await firstValueFrom(this.api.deleteFile(file.nom));
-                    await this.load();
-                } catch (e) {
-                    this.messages.add({ severity: 'error', summary: 'Fichier encore utilisé', detail: apiError(e), life: 9000 });
-                }
-            }
-        });
-    }
+    remove = (file: SentFile) => this.removal.remove('fichiers', file.nom, () => this.load(), file.nom);
 }

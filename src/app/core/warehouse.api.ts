@@ -281,13 +281,16 @@ export class WarehouseApi {
     connection = (nom: string) => this.http.get<Connection>(`/api/connexions/${nom}`);
     testConnection = (input: ConnectionInput, nom?: string) => this.http.post<{ tables: string[]; remarques: string[] }>('/api/connexions/essai', input, { ...this.options, params: nom ? { nom } : {} });
     saveConnection = (input: ConnectionInput, nom?: string) => (nom ? this.http.put<{ nom: string }>(`/api/connexions/${nom}`, input, this.options) : this.http.post<{ nom: string }>('/api/connexions', input, this.options));
-    deleteConnection = (nom: string) => this.http.delete(`/api/connexions/${nom}`, this.options);
+    dependents = (source: string, fichier?: string) => this.http.get<{ nom: string; niveau: 'silver' | 'gold' }[]>(`/api/sources/${source}/dependances`, { params: fichier ? { fichier } : {} });
+    deleteSource = (nom: string) => this.http.delete(`/api/sources/${nom}`, { ...this.options, params: { avec_tables: true } });
+    hiddenSources = () => this.http.get<string[]>('/api/sources-retirees');
+    restoreSources = () => this.http.delete('/api/sources-retirees', this.options);
 
     saveSelection = (source: string, tables: TableChoice[]) => this.http.put(`/api/sources/${source}/selection`, tables, this.options);
 
     files = () => this.http.get<SentFile[]>('/api/fichiers');
     sendFile = (file: File) => this.http.put<{ nom: string; tables: string[]; ecartees: string[] }>('/api/fichiers', file, { ...this.options, params: { nom: file.name } });
-    deleteFile = (nom: string) => this.http.delete('/api/fichiers', { ...this.options, params: { nom } });
+    deleteFile = (nom: string) => this.http.delete('/api/fichiers', { ...this.options, params: { nom, avec_tables: true } });
 
     reports = () => this.http.get<Report[]>('/api/rapports');
     saveShape = (nom: string, forme: string | null) => this.http.put(`/api/rapports/${nom}/forme`, { forme }, this.options);

@@ -40,6 +40,11 @@ connexion = Table(
     Column("definition", Text, nullable=False),  # JSON : libellé, connecteur et champs non secrets
     Column("secrets", Text, nullable=False),  # JSON chiffré avec CLE_SECRETS
 )
+# Sources de sources.yml que la structure ne veut plus voir.
+source_retiree = Table(
+    "source_retiree", technique,
+    Column("nom", String(60), primary_key=True),
+)
 # Réglages de l'assistant IA.
 assistant = Table(
     "assistant", technique,

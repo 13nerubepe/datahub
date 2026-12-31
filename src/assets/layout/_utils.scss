@@ -262,6 +262,32 @@
     color: inherit;
 }
 
+/* Source réduite ou ouverte */
+.source-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    width: 100%;
+    padding: 0.25rem 0;
+    text-align: left;
+    cursor: pointer;
+
+    > .pi {
+        font-size: 0.9rem;
+        color: var(--text-color-secondary);
+        transition: transform 0.2s;
+    }
+
+    &[aria-expanded='true'] > .pi {
+        transform: rotate(90deg);
+    }
+
+    &:hover > .pi {
+        color: var(--primary-color);
+    }
+}
+
 /* Tableau de décision */
 .point {
     display: flex;

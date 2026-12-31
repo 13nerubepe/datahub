@@ -15,7 +15,7 @@ from sqlalchemy.engine import URL
 from . import web
 from .config import PRINCIPAL, ConfigError, coffre, espace_actif, message_sur, sources_fixes
 from .extraction import lister_tables
-from .modele import connexion, fichier, selection
+from .modele import connexion, fichier, selection, source_retiree
 from .securite import en_ligne, exiger_adresse_publique
 
 
@@ -249,7 +249,9 @@ def toutes_sources(dwh: Connection, exemple: bool = False) -> list[dict]:
     Les autres ne les voient que si elles ont chargé l'exemple.
     """
     choisies = set(dwh.scalars(select(selection.c.source).distinct()))
-    resultat = [{**s, "modifiable": False} for s in sources_fixes() if exemple or espace_actif() == PRINCIPAL or s["nom"] in choisies]
+    retirees = set(dwh.scalars(select(source_retiree.c.nom)))
+    d_office = espace_actif() == PRINCIPAL
+    resultat = [{**s, "modifiable": False} for s in sources_fixes() if exemple or s["nom"] in choisies or (d_office and s["nom"] not in retirees)]
     if etat := [f"{l.nom}:{l.empreinte}" for l in dwh.execute(select(fichier.c.nom, fichier.c.empreinte).order_by(fichier.c.nom))]:
         resultat.append({"nom": "fichiers", "libelle": "Fichiers envoyés", "type": "envoi", "modifiable": False, "espace": espace_actif(), "etat": etat})
     for c in lire_connexions(dwh):
