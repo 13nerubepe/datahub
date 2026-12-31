@@ -19,7 +19,6 @@ import { apiError, ConnectionInput, Connector, FieldValue, WarehouseApi } from '
         <div class="page-head">
             <h1 class="text-2xl font-semibold">{{ nom() ? 'Modifier la source' : 'Ajouter une source' }}</h1>
         </div>
-        <p class="page-intro">Indiquez où se trouvent vos données : sur cet ordinateur, dans le cloud ou sur un portail web. Vous pouvez ajouter autant de sources que nécessaire.</p>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>

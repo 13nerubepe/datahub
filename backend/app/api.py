@@ -9,7 +9,7 @@ from datetime import UTC
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -18,7 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, retrait, securite
+from . import comptes, exploration, export, fichiers, gestion, metiers, pilotage, planification, plateforme, questions, retrait, securite
 from .assistant import Demande, Reglages, enregistrer_reglages, lire_reglages, preparer_contexte, proposer
 from .comptes import Utilisateur
 from .config import RACINE, ConfigError, dans_espace, entrepot, message_sur
@@ -175,7 +175,7 @@ class NouveauRole(BaseModel):
 
 
 # À augmenter ici et dans session.service.ts quand l'interface a besoin d'un serveur plus récent.
-VERSION = 3
+VERSION = 4
 
 
 def _session(u: Utilisateur | None) -> dict:
@@ -820,6 +820,37 @@ def voir_assistant():
 def regler_assistant(reglages: Reglages):
     with ecriture() as dwh:
         enregistrer_reglages(reglages, dwh)
+
+
+@app.get("/api/assistant/questions")
+def questions_pretes():
+    """Questions auxquelles DataHub répond sans IA."""
+    with lecture() as dwh:
+        return questions.pretes(dwh)
+
+
+def _repondre(calcul: questions.Calcul | None) -> dict:
+    with lecture() as dwh:
+        return questions.repondre(calcul, dwh) if calcul else questions.points_a_traiter(dwh)
+
+
+@app.post("/api/assistant/calcul")
+def calculer(calcul: questions.Calcul | None = Body(default=None, embed=True)):
+    try:
+        return _repondre(calcul)
+    except questions.SansReponse as reponse:
+        return {**questions.VIDE, "texte": str(reponse)}
+
+
+@app.post("/api/assistant/question")
+def poser_question(question: questions.Question):
+    """L'IA traduit la question, DataHub fait le calcul. Aucune connexion à l'entrepôt ne reste ouverte pendant que l'IA réfléchit."""
+    with lecture() as dwh:
+        reglages = lire_reglages(dwh)
+        if reglages is None:
+            raise ConfigError("Reliez d'abord une IA pour écrire vos propres questions.")
+        connaissances = questions.contexte(question.exemples, dwh)
+    return questions.demander(question, connaissances, reglages, _repondre)
 
 
 @app.post("/api/assistant/propositions")

@@ -16,7 +16,6 @@ import { apiError, BuiltTable, ExternalLink, WarehouseApi } from '@/app/core/war
     imports: [FormsModule, ButtonModule, CheckboxModule, InputTextModule, MessageModule, SelectModule, TextareaModule, DatePipe],
     template: `
         <div class="page-head"><h1 class="text-2xl font-semibold">Power BI et autres logiciels</h1></div>
-        <p class="page-intro">Créez un lien de lecture, puis collez-le dans votre logiciel. Il lira toujours les dernières données de votre espace, sans pouvoir rien modifier.</p>
         @if (error()) {
             <p-message severity="error" styleClass="mb-5">{{ error() }}</p-message>
         }

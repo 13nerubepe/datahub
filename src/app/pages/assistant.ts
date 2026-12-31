@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
+import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { TableModule } from 'primeng/table';
@@ -12,22 +13,33 @@ import { TextareaModule } from 'primeng/textarea';
 import { describeOrigin, describeValue } from '@/app/core/recipe';
 import { SyncService } from '@/app/core/sync.service';
 import { apiError, AssistantSettings, Proposal, WarehouseApi } from '@/app/core/warehouse.api';
+import { AssistantChat } from './assistant-chat';
 import { LevelMark } from '@/app/layout/component/level-mark';
 
 const LOCAL = 'http://localhost:11434/v1';
 
 @Component({
-    imports: [FormsModule, RouterLink, ButtonModule, CheckboxModule, InputTextModule, LevelMark, MessageModule, TableModule, TagModule, TextareaModule],
+    imports: [AssistantChat, FormsModule, RouterLink, ButtonModule, CheckboxModule, DialogModule, InputTextModule, LevelMark, MessageModule, TableModule, TagModule, TextareaModule],
     template: `
-        <div class="page-head"><h1 class="text-2xl font-semibold">Assistant IA</h1></div>
+        <div class="page-head">
+            <h1 class="text-2xl font-semibold">Assistant IA</h1>
+            <div class="flex flex-wrap items-center gap-2">
+                @if (settings(); as s) {
+                    <p-button [label]="s.modele" icon="pi pi-cog" severity="secondary" [text]="true" ariaLabel="Changer d'IA" (onClick)="editing.set(true)" />
+                }
+                <div class="tabs" role="group" aria-label="Que faire">
+                    <button type="button" [attr.aria-pressed]="tab() === 'questions'" (click)="tab.set('questions')">Poser une question</button>
+                    <button type="button" [attr.aria-pressed]="tab() === 'tables'" (click)="tab.set('tables')">Créer des tables</button>
+                </div>
+            </div>
+        </div>
 
         @if (loadError()) {
             <p-message severity="error">{{ loadError() }}</p-message>
         }
 
-        @if (editing()) {
-            <form class="card" (ngSubmit)="saveSettings()">
-                <h2 class="text-xl font-semibold mb-2">Choisir l'IA</h2>
+        <p-dialog [visible]="editing()" (visibleChange)="editing.set($event)" [modal]="true" [draggable]="false" header="Choisir l'IA" appendTo="body" [style]="{ width: '44rem', maxWidth: '94vw' }">
+            <form (ngSubmit)="saveSettings()">
                 <p class="text-muted-color mb-6">
                     Avec <a href="https://ollama.com/download" target="_blank" rel="noopener" class="text-primary hover:underline">Ollama</a>, l'IA tourne gratuitement sur cet ordinateur et rien n'en sort. Un service en ligne est souvent plus précis,
                     mais il est payant et reçoit les noms de vos tables.
@@ -53,12 +65,16 @@ const LOCAL = 'http://localhost:11434/v1';
                 }
                 <div class="flex gap-2 mt-6">
                     <p-button type="submit" label="Enregistrer" icon="pi pi-check" [disabled]="!address.trim() || !model.trim()" />
-                    @if (settings()) {
-                        <p-button type="button" label="Annuler" severity="secondary" [text]="true" (onClick)="editing.set(false)" />
-                    }
+                    <p-button type="button" label="Annuler" severity="secondary" [text]="true" (onClick)="editing.set(false)" />
                 </div>
             </form>
-        } @else if (settings(); as s) {
+        </p-dialog>
+
+        @if (tab() === 'questions') {
+            @if (loaded()) {
+                <app-assistant-chat [settings]="settings()" (connect)="editing.set(true)" />
+            }
+        } @else if (settings()) {
             <form class="card" (ngSubmit)="ask()">
                 <label for="goal" class="block font-medium mb-2">Que voulez-vous savoir ?</label>
                 <textarea
@@ -81,7 +97,6 @@ const LOCAL = 'http://localhost:11434/v1';
                 </div>
                 <div class="flex flex-wrap items-center gap-3 mt-6">
                     <p-button type="submit" label="Proposer un traitement" icon="pi pi-sparkles" [loading]="asking()" [disabled]="goal.trim().length < 5 || sync.running()" />
-                    <span class="text-sm text-muted-color">{{ s.modele }} <button type="button" class="text-primary hover:underline cursor-pointer ml-1" (click)="editing.set(true)">Changer d'IA</button></span>
                 </div>
                 @if (asking()) {
                     <p class="text-muted-color mt-4 mb-0">L'IA prépare une proposition, puis DataHub la vérifie sur vos données. Cela peut prendre plusieurs minutes sur un ordinateur sans carte graphique.</p>
@@ -90,9 +105,14 @@ const LOCAL = 'http://localhost:11434/v1';
                     <p-message severity="error" styleClass="mt-4">{{ error() }}</p-message>
                 }
             </form>
+        } @else if (loaded()) {
+            <div class="card">
+                <p class="mb-5">Décrivez un résultat, et l'IA prépare les tables pour l'obtenir. Vous les vérifiez avant de les construire.</p>
+                <p-button label="Relier une IA" icon="pi pi-link" (onClick)="editing.set(true)" />
+            </div>
         }
 
-        @if (proposal(); as p) {
+        @if (tab() === 'tables' && proposal(); as p) {
             <div class="card">
                 <h2 class="text-xl font-semibold mb-2">Proposition à valider</h2>
                 <p class="mb-2">{{ p.resume }}</p>
@@ -171,6 +191,8 @@ export class Assistant {
     local = LOCAL;
     settings = signal<AssistantSettings | null>(null);
     editing = signal(false);
+    loaded = signal(false);
+    tab = signal<'questions' | 'tables'>('questions');
     address = LOCAL;
     model = '';
     key = '';
@@ -198,7 +220,8 @@ export class Assistant {
         try {
             const settings = await firstValueFrom(this.api.assistant());
             this.settings.set(settings);
-            this.editing.set(!settings);
+            this.editing.set(false);
+            this.loaded.set(true);
             if (settings) {
                 this.address = settings.adresse;
                 this.model = settings.modele;

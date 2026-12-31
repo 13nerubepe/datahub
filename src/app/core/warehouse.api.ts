@@ -148,6 +148,31 @@ export interface Proposal {
     tables: { recette: Recipe; explication: string; lignes: Record<string, string | number | null>[]; avertissements: string[] }[];
 }
 
+/** Calcul que DataHub fait lui-même pour répondre à une question. */
+export interface Calculation {
+    table: string;
+    calcul: string;
+    mesure: string | null;
+    par: string | null;
+}
+
+/** Question à laquelle DataHub répond sans IA. Sans calcul : les points à traiter. */
+export interface ReadyQuestion {
+    question: string;
+    calcul: Calculation | null;
+}
+
+export interface Answer {
+    texte: string;
+    calcul: Calculation | null;
+    table: string | null;
+    mesure: string | null;
+    /** Comment le chiffre a été obtenu, en français. */
+    detail: string[];
+    graphique: ChartData | null;
+    points?: Point[];
+}
+
 export interface ChartData {
     total: number;
     par_mois: boolean;
@@ -311,6 +336,9 @@ export class WarehouseApi {
 
     assistant = () => this.http.get<AssistantSettings | null>('/api/assistant');
     saveAssistant = (settings: { adresse: string; modele: string; cle: string | null }) => this.http.put('/api/assistant', settings, this.options);
+    readyQuestions = () => this.http.get<ReadyQuestion[]>('/api/assistant/questions');
+    calculate = (calcul: Calculation | null) => this.http.post<Answer>('/api/assistant/calcul', { calcul }, this.options);
+    question = (question: string, avant: { question: string; calcul: Calculation | null }[], exemples: boolean) => this.http.post<Answer>('/api/assistant/question', { question, avant, exemples }, this.options);
     propose = (objectif: string, exemples: boolean) => this.http.post<Proposal>('/api/assistant/propositions', { objectif, exemples }, this.options);
 
     syncs = () => this.http.get<Sync[]>('/api/syncs');
